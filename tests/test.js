@@ -1,3 +1,4 @@
+require('./version-test.js');
 const E=require('../js/engine.js');const m=require('../examples/ground-floor.json');
 const r=E.analyze(m);
 console.log('warnings',r.warnings);

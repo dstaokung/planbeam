@@ -1,6 +1,7 @@
 (function () {
 'use strict';
 const E = window.BeamEngine;
+const VER = window.PLANBEAM_VERSION || { version: '?', date: '' };
 const $ = s => document.querySelector(s);
 const fmt = (v, d = 0) => (v == null || isNaN(v)) ? '-' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -288,7 +289,7 @@ const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</
 function update() {
   S.res = E.analyze(S.model);
   draw(); renderGeneral(); renderProps(); renderResults();
-  $('#tab-help').innerHTML = HELP;
+  $('#tab-help').innerHTML = HELP + `<p class="note">PlanBeam เวอร์ชัน ${VER.version} (อัปเดต ${VER.date}) · ดูประวัติการปรับปรุงใน CHANGELOG.md</p>`;
   const hints = { select: 'คลิกเพื่อเลือก · ลากพื้นหลังเพื่อเลื่อน · ลูกกลิ้ง = ซูม', beam: S.draft ? 'คลิกจุดจบของคาน (Esc ยกเลิก)' : 'คลิกจุดเริ่มต้นของคาน', column: 'คลิกตำแหน่งเสา', slab: S.draft ? 'คลิกมุมตรงข้ามของพื้น' : 'คลิกมุมแรกของพื้น' };
   $('#hint').textContent = hints[S.tool];
   document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === S.tool));
@@ -364,7 +365,7 @@ function wire() {
     } catch (err) { alert('โหลดไฟล์ตัวอย่างไม่ได้ (ถ้าเปิดไฟล์โดยตรงจากดิสก์ ให้ใช้ปุ่ม “เปิด .json” เลือก examples/ground-floor.json หรือเปิดผ่านเว็บเซิร์ฟเวอร์/GitHub Pages)'); }
   };
   $('#btnNew').onclick = () => { if (!confirm('เริ่มโครงการใหม่? (ข้อมูลปัจจุบันย้อนกลับได้ด้วยปุ่มย้อนกลับ)')) return; snapshot(); const m = E.defaultModel(); m.grid.x = [{ n: '1', v: 0 }, { n: '2', v: 4 }]; m.grid.y = [{ n: 'A', v: 0 }, { n: 'B', v: 4 }]; S.model = m; S.sel = null; commit(); fit(); };
-  $('#btnSave').onclick = () => download((S.model.meta.name || 'beam-plan') + '.json', JSON.stringify(S.model, null, 1), 'application/json');
+  $('#btnSave').onclick = () => download((S.model.meta.name || 'beam-plan') + '.json', JSON.stringify({ ...S.model, meta: { ...S.model.meta, appVersion: VER.version } }, null, 1), 'application/json');
   $('#btnLoad').onclick = () => $('#fileIn').click();
   $('#fileIn').onchange = e => {
     const f = e.target.files[0]; if (!f) return; const rd = new FileReader();
@@ -408,6 +409,8 @@ function exportCsv() {
 
 function init() {
   try { const t = localStorage.getItem('planBeam.model'); if (t) { const j = JSON.parse(t); if (j && j.beams) S.model = j; } } catch (e) {}
+  const ve = $('#appVer'); ve.textContent = 'v' + VER.version; ve.title = 'อัปเดตล่าสุด ' + VER.date;
+  document.title += ' (v' + VER.version + ')';
   wire(); setTab('general'); update(); fit();
   window.__S = S; window.__update = update;
 }
