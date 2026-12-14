@@ -14,7 +14,9 @@
 - `js/engine.js` ตัวคำนวณ (พื้น→คาน→คานต่อเนื่อง→เสา) ไม่พึ่ง DOM
 - `js/app.js`, `css/style.css`, `index.html` ส่วนหน้าจอ
 - `examples/ground-floor.json` ตัวอย่างบ้าน 2 ชั้น (A-02) ชั้นล่าง
-- `tests/test.js` เทียบผลกับ Excel/Python เดิม: `node tests/test.js`
+- `js/version.js` เลขเวอร์ชันและวันที่อัปเดต (แสดงที่หัวโปรแกรม)
+- `CHANGELOG.md` บันทึกการปรับปรุงแต่ละเวอร์ชัน พร้อมวันที่แก้ไข
+- `tests/test.js` เทียบผลกับ Excel/Python เดิม และตรวจว่าเวอร์ชันตรงกับ CHANGELOG: `node tests/test.js`
 
 ## หลักการ (WSD, ค่าใช้งาน ไม่คูณ load factor)
 - พื้นสำเร็จรูปทางเดียว: คานรับปลายแผ่นข้างละ w·L/2
