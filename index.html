@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PlanBeam : คำนวณแรงในคานและเสา</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header>
+  <h1>PlanBeam <small>ผังคาน–พื้น–เสา · คำนวณแรงในคานและเสา (WSD, คานต่อเนื่องทีละแนว)</small></h1>
+  <div class="toolbar">
+    <div class="grp" id="tools">
+      <button data-tool="select" class="on" title="เลือก/ย้ายมุมมอง (V)">เลือก</button>
+      <button data-tool="beam" title="วาดคาน: คลิกจุดเริ่ม แล้วคลิกจุดจบ (B)">+ คาน</button>
+      <button data-tool="column" title="วางเสา: คลิกตำแหน่ง (C)">+ เสา</button>
+      <button data-tool="slab" title="วาดพื้น: คลิกมุมตรงข้ามสองมุม (S)">+ พื้น</button>
+    </div>
+    <div class="grp">
+      <button id="btnUndo" title="Ctrl+Z">ย้อนกลับ</button>
+      <button id="btnDel" title="Delete">ลบที่เลือก</button>
+      <button id="btnFit">พอดีจอ</button>
+    </div>
+    <div class="grp">
+      <button id="btnExample">โหลดตัวอย่าง</button>
+      <button id="btnNew">ใหม่</button>
+      <button id="btnSave">บันทึก .json</button>
+      <button id="btnLoad">เปิด .json</button>
+      <button id="btnCsv">ส่งออก Excel (.csv)</button>
+      <input type="file" id="fileIn" accept=".json,application/json" hidden>
+    </div>
+    <div class="grp opts">
+      <label><input type="checkbox" id="optSnap" checked> snap</label>
+      <label><input type="checkbox" id="optShowR" checked> แสดงแรงเสา</label>
+      <label><input type="checkbox" id="optShowM" checked> แสดง M สูงสุดบนคาน</label>
+    </div>
+  </div>
+</header>
+<main>
+  <section id="plan"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="hint"></div><div id="coord"></div>
+  </section>
+  <aside>
+    <nav id="tabs">
+      <button data-tab="general" class="on">ข้อมูลทั่วไป</button>
+      <button data-tab="props">รายการที่เลือก</button>
+      <button data-tab="results">ผลลัพธ์</button>
+      <button data-tab="help">วิธีใช้</button>
+    </nav>
+    <div id="tab-general" class="tabc"></div>
+    <div id="tab-props" class="tabc" hidden></div>
+    <div id="tab-results" class="tabc" hidden></div>
+    <div id="tab-help" class="tabc" hidden></div>
+  </aside>
+</main>
+<script src="js/engine.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
