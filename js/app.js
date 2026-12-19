@@ -154,6 +154,15 @@ function renderGeneral() {
   $('#addGy').onclick = () => { snapshot(); const a = S.model.grid.y; a.push({ n: String.fromCharCode(65 + a.length % 26), v: a.length ? r2(a[a.length - 1].v + 3) : 0 }); commit(); };
 }
 
+function bindId(id, obj, arr, key, label) {   // แก้รหัส: ห้ามว่าง ห้ามซ้ำ
+  const inp = $('#' + id);
+  inp.onchange = () => {
+    const v = inp.value.trim();
+    if (!v) { alert(`รหัส${label}ห้ามว่าง`); inp.value = obj[key]; return; }
+    if (idTaken(arr, key, v, obj)) { alert(`รหัส${label} "${v}" มีอยู่แล้ว กรุณาใช้รหัสอื่น`); inp.value = obj[key]; return; }
+    snapshot(); obj[key] = v; commit();
+  };
+}
 function renderProps() {
   const m = S.model, el = $('#tab-props'), sel = S.sel;
   if (!sel) { el.innerHTML = '<p class="note">ยังไม่ได้เลือกอะไร คลิกคาน เสา หรือพื้นในผังเพื่อแก้ไขข้อมูล</p>'; return; }
@@ -170,12 +179,13 @@ function renderProps() {
       <button id="p_split">แบ่งคานตรงกลาง</button>`;
     el.innerHTML = h;
     const bind = (id, k, num) => { $('#' + id).onchange = e => { snapshot(); b[k] = num ? +e.target.value : e.target.value; commit(); }; };
-    bind('p_id', 'id'); bind('p_group', 'group'); bind('p_x1', 'x1', 1); bind('p_y1', 'y1', 1); bind('p_x2', 'x2', 1); bind('p_y2', 'y2', 1);
+    bindId('p_id', b, m.beams, 'id', 'คาน'); bind('p_group', 'group'); bind('p_x1', 'x1', 1); bind('p_y1', 'y1', 1); bind('p_x2', 'x2', 1); bind('p_y2', 'y2', 1);
     bind('p_b', 'b', 1); bind('p_h', 'h', 1); bind('p_extra', 'extraUDL', 1);
     $('#p_wall').onchange = e => { snapshot(); b.wall = e.target.checked; commit(); };
     $('#p_split').onclick = () => {
       snapshot(); const mx = r2((b.x1 + b.x2) / 2), my = r2((b.y1 + b.y2) / 2);
-      const n = Object.assign({}, b, { id: b.id + 'b', x1: mx, y1: my }); b.x2 = mx; b.y2 = my; b.id = b.id + 'a';
+      const base = b.id, n = Object.assign({}, b, { x1: mx, y1: my }); b.x2 = mx; b.y2 = my;
+      b.id = uniqueId(base + 'a', m.beams, 'id', b); n.id = uniqueId(base + 'b', m.beams, 'id', n);
       m.beams.splice(sel.i + 1, 0, n); commit();
     };
   } else if (sel.t === 'col') {
@@ -185,7 +195,7 @@ function renderProps() {
     if (cr) { h += `<h3>แรงปฏิกิริยา</h3><div class="big">${fmt(cr.R)} กก.</div><table><tr><th class="l">จากแนวคาน</th><th>กก.</th></tr>${cr.parts.map(p => `<tr><td class="l">${esc(p.line)}</td><td>${fmt(p.R)}</td></tr>`).join('')}</table>`; }
     el.innerHTML = h;
     const bind = (id, k, num) => { $('#' + id).onchange = e => { snapshot(); c[k] = num ? +e.target.value : e.target.value; commit(); }; };
-    bind('p_id', 'id'); bind('p_x', 'x', 1); bind('p_y', 'y', 1);
+    bindId('p_id', c, m.columns, 'id', 'เสา'); bind('p_x', 'x', 1); bind('p_y', 'y', 1);
   } else if (sel.t === 'slab') {
     const s = m.slabs[sel.i]; if (!s) { S.sel = null; return renderProps(); }
     const info = S.res && S.res.slabs.find(q => q.slab === s);
@@ -200,7 +210,7 @@ function renderProps() {
     if (info) h += `<div class="ok">${esc(info.kind)} | w = ${fmt(info.w)} กก./ตร.ม.</div>`;
     el.innerHTML = h;
     const bind = (id, k, kind) => { $('#' + id).onchange = e => { snapshot(); const v = e.target.value; s[k] = kind === 'n' ? +v : kind === 'o' ? (v === '' ? undefined : +v) : v; commit(); }; };
-    bind('p_name', 'name'); bind('p_type', 'type'); bind('p_dir', 'dir'); bind('p_x1', 'x1', 'n'); bind('p_y1', 'y1', 'n'); bind('p_x2', 'x2', 'n'); bind('p_y2', 'y2', 'n');
+    bindId('p_name', s, m.slabs, 'name', 'พื้น'); bind('p_type', 'type'); bind('p_dir', 'dir'); bind('p_x1', 'x1', 'n'); bind('p_y1', 'y1', 'n'); bind('p_x2', 'x2', 'n'); bind('p_y2', 'y2', 'n');
     bind('p_span', 'span', 'o'); bind('p_DL', 'DL', 'o'); bind('p_LL', 'LL', 'o');
   }
   const bb = document.createElement('div'); bb.style.marginTop = '10px';
@@ -279,7 +289,7 @@ const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</
 <li>ดูผลที่แท็บ “ผลลัพธ์” คลิกคานเพื่อดูแผนภาพ M, V</li></ol>
 <h3>หลักการคำนวณ</h3><ul>
 <li>พื้นสำเร็จรูป: คานที่รับปลายแผ่นแต่ละข้างได้ w·L/2 คานที่ขนานทิศพาดไม่ได้รับ</li>
-<li>พื้นหล่อในที่สองทาง: ด้านสั้น w·lx/3 ด้านยาว (w·lx/3)(3−m²)/2 ; ly/lx ≥ 2 ทางเดียว w·L/2</li>
+<li>พื้นหล่อในที่สองทาง: ด้านสั้น w·lx/3 ด้านยาว (w·lx/3)(3−m²)/2 ; ly/lx ≥ 2 ทางเดียว w·L/2<br><small>ค่านี้คือน้ำหนักแผ่สม่ำเสมอเทียบเท่าที่ให้ M เท่ากับน้ำหนักสามเหลี่ยม/สี่เหลี่ยมคางหมูจริง โปรแกรมใช้ค่าเดียวกันคิด V และแรงลงเสาด้วย (เหมือนการคิดมือ) จึงได้แรงรวมมากกว่าน้ำหนักพื้นจริง เช่น พื้นจัตุรัส +33% เป็นค่าเผื่อด้านปลอดภัย</small></li>
 <li>ทุกคาน = น้ำหนักตัวคาน + ผนัง (ปิดได้เป็นรายคาน)</li>
 <li>คานแนวเดียวกันที่ต่อชนกัน = คานต่อเนื่อง; คานที่ปลาย/กลางวางบนคานอื่นโดยไม่มีเสา ถือว่าวางบนคานนั้น (คำนวณก่อน แล้วส่งปฏิกิริยาเป็นแรงจุด)</li>
 <li>จุดรองรับของแนวคาน = เสาบนแนวนั้น หรือจุดที่คานนั้นวางบนคานอื่น</li></ul>
@@ -307,6 +317,11 @@ function delSel() {
 }
 
 /* ---------- เมาส์ ---------- */
+function uniqueId(base, arr, key, self) {   // base ถ้ายังไม่ซ้ำ ไม่งั้นต่อท้าย -2, -3 ...
+  const used = id => arr.some(a => a !== self && a[key] === id);
+  if (!used(base)) return base; let n = 2; while (used(base + '-' + n)) n++; return base + '-' + n;
+}
+function idTaken(arr, key, id, self) { return arr.some(a => a !== self && String(a[key]) === String(id)); }
 function nextId(prefix, arr, key) { let n = arr.length + 1; while (arr.some(a => a[key] === prefix + n)) n++; return prefix + n; }
 function colName(x, y) {
   const g = S.model.grid, gx = g.x.find(a => Math.abs(a.v - x) < 1e-3), gy = g.y.find(a => Math.abs(a.v - y) < 1e-3);
@@ -321,7 +336,10 @@ function onClick(e) {
   }
   const p = snapPoint(px, py);
   if (S.tool === 'column') {
-    snapshot(); const id = colName(p[0], p[1]) || nextId('C', S.model.columns, 'id');
+    const ex = S.model.columns.findIndex(c => Math.abs(c.x - p[0]) < 1e-3 && Math.abs(c.y - p[1]) < 1e-3);
+    if (ex >= 0) { S.sel = { t: 'col', i: ex }; setTab('props'); update(); return; }   // มีเสาอยู่แล้ว: เลือกแทนการวางซ้ำ
+    const gn = colName(p[0], p[1]);
+    snapshot(); const id = gn && !idTaken(S.model.columns, 'id', gn) ? gn : gn ? uniqueId(gn, S.model.columns, 'id') : nextId('C', S.model.columns, 'id');
     S.model.columns.push({ id, x: p[0], y: p[1] }); S.sel = { t: 'col', i: S.model.columns.length - 1 }; commit();
   } else if (S.tool === 'beam') {
     if (!S.draft) { S.draft = { t: 'beam', p }; update(); return; }

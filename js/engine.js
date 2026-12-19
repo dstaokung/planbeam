@@ -143,6 +143,13 @@
   function analyze(model) {
     const warnings = [];
     const L = Object.assign({ DL: 240, LL: 200, wallWeight: 110, wallHeight: 3, concrete: 2400 }, model.loads || {});
+    // 0) รหัสซ้ำ
+    const dupCheck = (arr, key, label) => {
+      const seen = new Map();
+      (arr || []).forEach(o => { const k = String(o[key] ?? ''); seen.set(k, (seen.get(k) || 0) + 1); });
+      seen.forEach((n, k) => { if (n > 1) warnings.push(`${label}รหัส "${k}" ซ้ำกัน ${n} รายการ (ควรตั้งรหัสไม่ให้ซ้ำ)`); });
+    };
+    dupCheck(model.beams, 'id', 'คาน'); dupCheck(model.columns, 'id', 'เสา'); dupCheck(model.slabs, 'name', 'พื้น');
     // 1) คาน
     const beams = [];
     (model.beams || []).forEach((b, i) => {
@@ -233,7 +240,7 @@
     };
     lines.forEach(l => visit(l, []));
     // 6) แก้ทีละแนว
-    const colRes = {}; (model.columns || []).forEach(c => { colRes[c.id] = { col: c, R: 0, parts: [] }; });
+    const colRes = new Map(); (model.columns || []).forEach(c => { colRes.set(c, { col: c, R: 0, parts: [] }); });   // แยกตามตัวเสา ไม่ใช่รหัส (กันรหัสซ้ำทับกัน)
     order.forEach(ln => {
       const sup = [];   // {s, type, col|carrier}
       ln.cols.forEach(c => sup.push({ s: c.s, type: 'col', col: c.col }));
@@ -267,7 +274,7 @@
       ln.reactions = sup.map(x => ({ s: x.s, R: sol.reactions[idxOf(x.s)], type: x.type, col: x.col, carrier: x.carrier }));
       ln.reactions.forEach(r => {
         if (r.type === 'col') {
-          const cr = colRes[r.col.id]; cr.R += r.R; cr.parts.push({ line: ln.name, R: r.R });
+          const cr = colRes.get(r.col); cr.R += r.R; cr.parts.push({ line: ln.name, R: r.R });
         } else {
           if (r.R < -1) warnings.push(`แนว ${ln.name}: เกิดแรงยกขึ้น ${r.R.toFixed(0)} กก. ที่จุดรองรับบนคาน`);
           r.carrier.points.push({ s: r.carrier ? ln.carried.find(c => near(c.s, r.s)).sc : 0, P: r.R, from: ln.name });
@@ -294,7 +301,7 @@
       g.members.push(r.id);
       if (!isNaN(r.mp)) { g.mp = Math.max(g.mp, r.mp); g.mn = Math.min(g.mn, r.mn); g.v = Math.max(g.v, r.v); g.wMax = Math.max(g.wMax, r.wMax); }
     });
-    const colList = Object.values(colRes);
+    const colList = [...colRes.values()];
     const totalReact = colList.reduce((s, c) => s + c.R, 0);
     // ตรวจสมดุล: เสา + (คานที่ไม่ได้ลงเสา) ; ถ้ามีแนวที่คำนวณไม่ได้ ข้าม
     const unsolved = lines.some(l => l.error);

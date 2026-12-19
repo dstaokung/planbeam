@@ -79,9 +79,9 @@ const G = (r, name) => r.groups[name];
     beams: [beam('H1', 0, 0, 4, 0), beam('H2', 0, 4, 4, 4), beam('V1', 0, 0, 0, 4), beam('V2', 4, 0, 4, 4)],
     columns: [col('A1', 0, 0), col('A2', 4, 0), col('B1', 0, 4), col('B2', 4, 4)],
     slabs: [{ name: 'S1', type: 'cast', x1: 0, y1: 0, x2: 4, y2: 4 }] }));
-  // ยังรอตัดสินใจ: ปัจจุบันใช้ w·lx/3 ทั้ง M และแรงลงเสา ทำให้แรงรวมเกินน้ำหนักพื้นจริง (8,000 -> 10,667)
-  // จึงยังไม่นับเป็น FAIL แต่แสดงหมายเหตุไว้
-  if (Math.abs(r.totalReact - 500 * 16) > 1) console.log(`NOTE พื้นสองทาง: แรงลงเสารวม ${r.totalReact.toFixed(0)} กก. มากกว่าน้ำหนักพื้นจริง ${500 * 16} กก. (รอตัดสินใจวิธีคิด)`);
+  // วิธีเดียวกับการคิดมือ: ใช้ w·lx/3 คิดทั้ง M และแรงลงเสา -> แรงรวม = 4 ขอบ × (w·lx/3) × lx = 10,667 (มากกว่าน้ำหนักจริง 8,000 โดยตั้งใจ)
+  eq('พื้นสี่ด้าน แรงรวม (เทียบเท่า M)', r.totalReact, 4 * (500 * 4 / 3) * 4);
+  eq('พื้นสี่ด้าน R มุม', R(r, 'A1'), 500 * 4 / 3 * 4 / 2 * 2);
   ok('พื้นสี่ด้าน ไม่มีคำเตือน', r.warnings.length === 0);
 }
 
@@ -96,6 +96,13 @@ const G = (r, name) => r.groups[name];
   const r = E.analyze(model({ loads: { DL: 0, LL: 0, wallWeight: 100, wallHeight: 3, concrete: 2400 },
     beams: [{ id: 'B1', group: 'B1', x1: 0, y1: 0, x2: 4, y2: 0, b: 0.2, h: 0.4 }], columns: [col('C1', 0, 0), col('C2', 4, 0)] }));
   eq('น้ำหนักตัวคาน+ผนัง', r.beams[0].w, 492, 1e-9); eq('น้ำหนักตัวคาน+ผนัง R', R(r, 'C1'), 984);
+}
+
+// 11) เสารหัสซ้ำ: ต้องเตือน และแรงต้องไม่ทับกัน (แต่ละต้นยังได้แรงของตัวเอง)
+{
+  const r = E.analyze(model({ beams: [beam('B1', 0, 0, 4, 0, 1000)], columns: [col('C1', 0, 0), col('C1', 4, 0)] }));
+  ok('รหัสซ้ำ มีคำเตือน', r.warnings.some(w => w.includes('ซ้ำ')));
+  ok('รหัสซ้ำ แรงแยกกัน', r.columns.length === 2 && r.columns.every(c => Math.abs(c.R - 2000) < 1));
 }
 
 console.log(fail ? `FAIL engine-test: ผิด ${fail} จาก ${pass + fail}` : `OK engine-test: ผ่าน ${pass} รายการ`);
