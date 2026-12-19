@@ -33,12 +33,13 @@
       <label><input type="checkbox" id="optSnap" checked> snap</label>
       <label><input type="checkbox" id="optShowR" checked> แสดงแรงเสา</label>
       <label><input type="checkbox" id="optShowM" checked> แสดง M สูงสุดบนคาน</label>
+      <label>สีคาน <select id="optColorBy"><option value="group">ตามกลุ่ม</option><option value="size">ตามขนาด</option></select></label>
     </div>
   </div>
 </header>
 <main>
   <section id="plan"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
-    <div id="hint"></div><div id="coord"></div>
+    <div id="hint"></div><div id="coord"></div><div id="legend" hidden></div>
   </section>
   <aside>
     <nav id="tabs">

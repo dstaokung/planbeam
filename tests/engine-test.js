@@ -116,6 +116,8 @@ const G = (r, name) => r.groups[name];
   ok('normalize คานพิกัดไม่ครบถูกตัด', m.beams.length === 1 && m.beams[0].x2 === 4);
   ok('normalize b,h เสียถูกลบ', m.beams[0].b === undefined && m.beams[0].h === undefined);
   ok('normalize เสาเสียถูกตัด', m.columns.length === 1);
+  const c2 = E.normalizeModel({ columns: [{ id: 'C1', x: 0, y: 0, cx: '0.25', cy: 0 }] }).model.columns[0];
+  ok('normalize ขนาดเสา', c2.cx === 0.25 && c2.cy === undefined);
   ok('normalize พื้น dir/ค่าว่าง', m.slabs[0].dir === 'X' && !('span' in m.slabs[0]) && !('DL' in m.slabs[0]));
   ok('normalize มีหมายเหตุ', notes.length >= 4);
   let threw = false; try { E.normalizeModel({ foo: 1 }); } catch (e) { threw = true; } ok('normalize ไม่ใช่ไฟล์ -> error', threw);

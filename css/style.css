@@ -41,3 +41,7 @@ svg text{font-family:Tahoma,"Noto Sans Thai",sans-serif}
 .dg{background:#fff;border:1px solid #d9dfe7;margin:4px 0}
 @media print{header,aside,#hint,#coord{display:none}main{height:auto}#plan{height:100vh}}
 .ver{font-size:11px;font-weight:600;color:#2b6a99;background:#e6f1fa;border-radius:8px;padding:1px 7px;vertical-align:middle}
+#legend{position:absolute;right:10px;top:8px;background:rgba(255,255,255,.93);border:1px solid #d5dbe3;border-radius:5px;padding:4px 8px;font-size:12px;max-height:60%;overflow:auto}
+#legend div{display:flex;align-items:center;gap:6px;white-space:nowrap}
+#legend span{display:inline-block;width:22px;height:8px;border:1.5px solid}
+.opts select{width:auto;padding:1px 4px}

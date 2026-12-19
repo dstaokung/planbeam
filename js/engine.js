@@ -63,7 +63,9 @@
     });
     (Array.isArray(src.columns) ? src.columns : []).forEach((c, i) => {
       if (!c || !fin(c.x) || !fin(c.y)) { notes.push(`ตัดเสาลำดับที่ ${i + 1} (${c && c.id || 'ไม่มีรหัส'}): พิกัดไม่ครบ`); return; }
-      columns.push(Object.assign({}, c, { id: str(c.id, 'C' + (i + 1)), x: num(c.x), y: num(c.y) }));
+      const o = Object.assign({}, c, { id: str(c.id, 'C' + (i + 1)), x: num(c.x), y: num(c.y) });
+      ['cx', 'cy'].forEach(k => { if (o[k] == null) return; if (pos(o[k])) o[k] = num(o[k]); else { notes.push(`เสา ${o.id}: ขนาด ${k} = "${o[k]}" ไม่ถูกต้อง ใช้ค่าตั้งต้น`); delete o[k]; } });
+      columns.push(o);
     });
     (Array.isArray(src.slabs) ? src.slabs : []).forEach((s, i) => {
       const nm = s && (s.name || s.id) || 'พื้นลำดับที่ ' + (i + 1);

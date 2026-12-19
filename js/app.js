@@ -7,10 +7,20 @@ const fmt = (v, d = 0) => (v == null || isNaN(v)) ? '-' : Number(v).toLocaleStri
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const r2 = v => Math.round(v * 100) / 100;
 
-const S = { model: E.defaultModel(), sel: null, tool: 'select', view: { s: 60, ox: 80, oy: 80 }, res: null, hist: [], draft: null, mouse: null, tab: 'general' };
+const S = { colorBy: 'group', model: E.defaultModel(), sel: null, tool: 'select', view: { s: 60, ox: 80, oy: 80 }, res: null, hist: [], draft: null, mouse: null, tab: 'general' };
 const PAL = ['#1f77b4', '#d62728', '#2ca02c', '#9467bd', '#ff7f0e', '#17becf', '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22'];
 const gcol = {};
 const groupColor = g => gcol[g] || (gcol[g] = PAL[Object.keys(gcol).length % PAL.length]);
+const DEF_B = 0.2, DEF_H = 0.4, DEF_COL = 0.2;   // ขนาดตั้งต้น (ม.) ต้องตรงกับ engine.js
+const cm = v => Math.round(v * 100);
+const sizeKey = b => `${cm(b.b ?? DEF_B)}×${cm(b.h ?? DEF_H)}`;           // "20×40" (ซม.)
+const scol = {};
+const sizeColor = k => scol[k] || (scol[k] = PAL[(Object.keys(scol).length + 3) % PAL.length]);
+const beamColor = b => S.colorBy === 'size' ? sizeColor(sizeKey(b)) : groupColor(b.group || '-');
+const tint = (hex, f = 0.72) => {   // ผสมสีกับขาว ใช้เป็นสีพื้นของคาน
+  const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map(x => Math.round(x + (255 - x) * f));
+  return '#' + c.map(x => x.toString(16).padStart(2, '0')).join('');
+};
 
 /* ---------- เก็บ/ย้อนกลับ ---------- */
 function snapshot() { S.hist.push(JSON.stringify(S.model)); if (S.hist.length > 100) S.hist.shift(); }
@@ -80,32 +90,53 @@ function draw() {
     } else o += `<text x="${cx}" y="${cy + 13}" text-anchor="middle" font-size="10" fill="#2b6a99">หล่อในที่</text>`;
     o += '</g>';
   });
-  // คาน
-  m.beams.forEach((b, i) => {
-    const sel = S.sel && S.sel.t === 'beam' && S.sel.i === i, col = groupColor(b.group || '-');
-    const [ax, ay] = W2S(b.x1, b.y1), [bx, by] = W2S(b.x2, b.y2);
-    const br = res && res.beams.find(r => r.id === b.id);
-    const err = br && isNaN(br.mp);
-    o += `<g data-t="beam" data-i="${i}" style="cursor:pointer"><line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="transparent" stroke-width="14"/>`;
-    o += `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="${err ? '#e00' : col}" stroke-width="${sel ? 6 : 4}" stroke-linecap="butt" ${err ? 'stroke-dasharray="6 4"' : ''}/>`;
-    const mx = (ax + bx) / 2, my = (ay + by) / 2, horiz = Math.abs(ay - by) < 1e-6;
-    let lab = esc(b.id) + (b.group && b.group !== '-' ? ` (${esc(b.group)})` : '');
-    o += `<text x="${horiz ? mx : mx + 6}" y="${horiz ? my - 6 : my}" text-anchor="${horiz ? 'middle' : 'start'}" font-size="11" fill="${col}" font-weight="600" stroke="#fff" stroke-width="3" paint-order="stroke">${lab}</text>`;
+  // คาน: วาดเป็นแถบกว้างตามขนาดจริง b (ยื่นเลยปลายครึ่งความกว้างให้มุมต่อกันเต็ม)
+  // วาด 2 รอบ: รอบแรกขอบ (ขยายออก) รอบสองสีพื้น -> ขอบที่คานซ้อนกันตรงจุดต่อจะถูกกลบ ได้โครงร่างต่อเนื่อง
+  const beamGeo = m.beams.map((b, i) => {
+    const half = (b.b ?? DEF_B) / 2, horiz = Math.abs(b.y1 - b.y2) < 1e-6;
+    const xa = Math.min(b.x1, b.x2), xb = Math.max(b.x1, b.x2), ya = Math.min(b.y1, b.y2), yb = Math.max(b.y1, b.y2);
+    const r = horiz ? [xa - half, ya - half, xb + half, yb + half] : [xa - half, ya - half, xb + half, yb + half];
+    let [X1, Y1] = W2S(r[0], r[1]), [X2, Y2] = W2S(r[2], r[3]);
+    const minW = 3;   // ย่อแล้วคานยังมองเห็น
+    if (X2 - X1 < minW) { const c = (X1 + X2) / 2; X1 = c - minW / 2; X2 = c + minW / 2; }
+    if (Y2 - Y1 < minW) { const c = (Y1 + Y2) / 2; Y1 = c - minW / 2; Y2 = c + minW / 2; }
+    const br = res && res.beams.find(q => q.id === b.id);
+    return { b, i, X1, Y1, X2, Y2, horiz, br, err: br && isNaN(br.mp), col: beamColor(b), sel: S.sel && S.sel.t === 'beam' && S.sel.i === i };
+  });
+  beamGeo.forEach(g => {
+    const e = g.sel ? 2.5 : 1.2;
+    o += `<rect x="${g.X1 - e}" y="${g.Y1 - e}" width="${g.X2 - g.X1 + 2 * e}" height="${g.Y2 - g.Y1 + 2 * e}" fill="${g.err ? '#e00' : g.sel ? '#e0a800' : g.col}" pointer-events="none"/>`;
+  });
+  beamGeo.forEach(g => {
+    o += `<g data-t="beam" data-i="${g.i}" style="cursor:pointer">`;
+    o += `<rect x="${g.X1 - 4}" y="${g.Y1 - 4}" width="${g.X2 - g.X1 + 8}" height="${g.Y2 - g.Y1 + 8}" fill="transparent"/>`;   // พื้นที่คลิก
+    o += `<rect x="${g.X1}" y="${g.Y1}" width="${g.X2 - g.X1}" height="${g.Y2 - g.Y1}" fill="${g.err ? '#ffd9d9' : g.sel ? '#fff1b8' : tint(g.col)}"/>`;
+    o += '</g>';
+  });
+  // ป้ายคาน (วาดทีหลังให้อยู่บนสุด)
+  beamGeo.forEach(g => {
+    const { b, horiz, br, col } = g, mx = (g.X1 + g.X2) / 2, my = (g.Y1 + g.Y2) / 2, hw = horiz ? (g.Y2 - g.Y1) / 2 : (g.X2 - g.X1) / 2;
+    const extra = S.colorBy === 'size' ? ` ${sizeKey(b)}` : (b.group && b.group !== '-' ? ` (${esc(b.group)})` : '');
+    o += `<g data-t="beam" data-i="${g.i}" style="cursor:pointer">`;
+    o += `<text x="${horiz ? mx : mx + hw + 4}" y="${horiz ? my - hw - 4 : my}" text-anchor="${horiz ? 'middle' : 'start'}" font-size="11" fill="${col}" font-weight="600" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(b.id)}${extra}</text>`;
     if ($('#optShowM').checked && br && !isNaN(br.mp)) {
       const t = `M+${fmt(br.mp)} / M−${fmt(Math.abs(br.mn))}`;
-      o += `<text x="${horiz ? mx : mx + 6}" y="${horiz ? my + 15 : my + 13}" text-anchor="${horiz ? 'middle' : 'start'}" font-size="10" fill="#444" stroke="#fff" stroke-width="3" paint-order="stroke">${t}</text>`;
+      o += `<text x="${horiz ? mx : mx + hw + 4}" y="${horiz ? my + hw + 12 : my + 13}" text-anchor="${horiz ? 'middle' : 'start'}" font-size="10" fill="#444" stroke="#fff" stroke-width="3" paint-order="stroke">${t}</text>`;
     }
     o += '</g>';
   });
   // เสา
   m.columns.forEach((c, i) => {
     const sel = S.sel && S.sel.t === 'col' && S.sel.i === i;
-    const [x, y] = W2S(c.x, c.y), z = 9;
-    o += `<g data-t="col" data-i="${i}" style="cursor:pointer"><rect x="${x - z}" y="${y - z}" width="${2 * z}" height="${2 * z}" fill="${sel ? '#ffd24a' : '#222'}" stroke="#000"/>`;
-    o += `<text x="${x + 12}" y="${y - 10}" font-size="11" font-weight="700" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(c.id)}</text>`;
+    const [x, y] = W2S(c.x, c.y);
+    const zx = Math.max(4, (c.cx ?? DEF_COL) * v.s / 2), zy = Math.max(4, (c.cy ?? DEF_COL) * v.s / 2);   // ครึ่งขนาดจริง (ขั้นต่ำ 4 px)
+    o += `<g data-t="col" data-i="${i}" style="cursor:pointer"><rect x="${x - zx - 3}" y="${y - zy - 3}" width="${2 * zx + 6}" height="${2 * zy + 6}" fill="transparent"/>`;
+    o += `<rect x="${x - zx}" y="${y - zy}" width="${2 * zx}" height="${2 * zy}" fill="${sel ? '#ffd24a' : '#2b2f36'}" stroke="${sel ? '#b07d00' : '#000'}" stroke-width="${sel ? 2 : 1}"/>`;
+    o += `<path d="M${x - zx} ${y - zy} L${x + zx} ${y + zy} M${x + zx} ${y - zy} L${x - zx} ${y + zy}" stroke="${sel ? '#b07d00' : '#888'}" stroke-width="0.8"/>`;
+    o += `<text x="${x + zx + 3}" y="${y - zy - 3}" font-size="11" font-weight="700" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(c.id)}</text>`;
     if ($('#optShowR').checked && res) {
-      const cr = res.columns.find(q => q.col.id === c.id);
-      if (cr) o += `<text x="${x + 12}" y="${y + 18}" font-size="11" fill="${cr.R < 0 ? '#c00' : '#0a5'}" stroke="#fff" stroke-width="3" paint-order="stroke">${fmt(cr.R)} กก.</text>`;
+      const cr = res.columns.find(q => q.col === c);
+      if (cr) o += `<text x="${x + zx + 3}" y="${y + zy + 12}" font-size="11" fill="${cr.R < 0 ? '#c00' : '#0a5'}" stroke="#fff" stroke-width="3" paint-order="stroke">${fmt(cr.R)} กก.</text>`;
     }
     o += '</g>';
   });
@@ -117,6 +148,17 @@ function draw() {
   }
   if (S.mouse && S.tool !== 'select') { const [mx, my] = W2S(S.mouse[0], S.mouse[1]); o += `<circle cx="${mx}" cy="${my}" r="5" fill="none" stroke="#e44"/>`; }
   svg.innerHTML = o;
+  drawLegend();
+}
+function drawLegend() {   // คำอธิบายสีคาน มุมบนขวาของผัง
+  const el = $('#legend'); if (!el) return;
+  const items = new Map();
+  S.model.beams.forEach(b => { const k = S.colorBy === 'size' ? sizeKey(b) : (b.group || '-'); if (!items.has(k)) items.set(k, beamColor(b)); });
+  if (!items.size) { el.hidden = true; return; }
+  el.hidden = false;
+  const keys = [...items.keys()].sort((a, b) => String(a).localeCompare(String(b), 'en', { numeric: true }));
+  el.innerHTML = `<b>${S.colorBy === 'size' ? 'ขนาดคาน b×h (ซม.)' : 'กลุ่มคาน'}</b>` +
+    keys.map(k => `<div><span style="background:${tint(items.get(k))};border-color:${items.get(k)}"></span>${esc(k)}</div>`).join('');
 }
 
 /* ---------- แผงด้านขวา ---------- */
@@ -211,12 +253,14 @@ function renderProps() {
     };
   } else if (sel.t === 'col') {
     const c = m.columns[sel.i]; if (!c) { S.sel = null; return renderProps(); }
-    h = `<h3>เสา ${esc(c.id)}</h3><div class="f">${field('รหัสเสา', 'p_id', c.id, 'text')}${field('x (ม.)', 'p_x', c.x)}${field('y (ม.)', 'p_y', c.y)}</div>`;
+    h = `<h3>เสา ${esc(c.id)}</h3><div class="f">${field('รหัสเสา', 'p_id', c.id, 'text')}${field('x (ม.)', 'p_x', c.x)}${field('y (ม.)', 'p_y', c.y)}
+      ${field('ขนาดด้าน x (ม.)', 'p_cx', c.cx ?? DEF_COL)}${field('ขนาดด้าน y (ม.)', 'p_cy', c.cy ?? DEF_COL)}</div>
+      <p class="note">ขนาดเสาใช้แสดงในผัง (และเป็นค่าตั้งต้นของเสาต้นถัดไปที่วาง) ยังไม่มีผลต่อการคำนวณ: เสาเป็นจุดรองรับที่ศูนย์กลางเสา</p>`;
     const cr = S.res && S.res.columns.find(q => q.col === c || q.col.id === c.id);
     if (cr) { h += `<h3>แรงปฏิกิริยา</h3><div class="big">${fmt(cr.R)} กก.</div><table><tr><th class="l">จากแนวคาน</th><th>กก.</th></tr>${cr.parts.map(p => `<tr><td class="l">${esc(p.line)}</td><td>${fmt(p.R)}</td></tr>`).join('')}</table>`; }
     el.innerHTML = h;
-    const bind = (id, k) => { $('#' + id).onchange = e => { const v = readNum(e.target, c[k]); if (v == null) return; snapshot(); c[k] = v; commit(); }; };
-    bindId('p_id', c, m.columns, 'id', 'เสา'); bind('p_x', 'x', 1); bind('p_y', 'y', 1);
+    const bind = (id, k, opt) => { $('#' + id).onchange = e => { const v = readNum(e.target, c[k], opt); if (v == null) return; snapshot(); c[k] = v; commit(); }; };
+    bindId('p_id', c, m.columns, 'id', 'เสา'); bind('p_x', 'x'); bind('p_y', 'y'); bind('p_cx', 'cx', { pos: true }); bind('p_cy', 'cy', { pos: true });
   } else if (sel.t === 'slab') {
     const s = m.slabs[sel.i]; if (!s) { S.sel = null; return renderProps(); }
     const info = S.res && S.res.slabs.find(q => q.slab === s);
@@ -309,7 +353,8 @@ function renderResults() {
 const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</h3><ol>
 <li>กด <b>โหลดตัวอย่าง</b> เพื่อดูแบบชั้นล่าง A-02 หรือกด <b>ใหม่</b> แล้วตั้งค่าที่แท็บ “ข้อมูลทั่วไป”</li>
 <li>กด <b>+ คาน</b> คลิกจุดเริ่มและจุดจบ (คานเอียงจะถูกจัดให้ตรงแนวนอน/แนวตั้งอัตโนมัติ) คานยาวที่ต้องการแบ่งชื่อกลุ่ม ให้วาดเป็นหลายท่อนต่อกัน หรือใช้ปุ่ม “แบ่งคานตรงกลาง”</li>
-<li>กด <b>+ เสา</b> แล้วคลิกตำแหน่งเสา (จะ snap เข้าจุดกริด/ปลายคาน)</li>
+<li>กด <b>+ เสา</b> แล้วคลิกตำแหน่งเสา (จะ snap เข้าจุดกริด/ปลายคาน) ขนาดเสาแก้ได้ในแท็บ “รายการที่เลือก” เสาต้นถัดไปจะใช้ขนาดเดียวกับต้นล่าสุด</li>
+<li>ผังวาดคานกว้างตามขนาด b จริง และเสาตามขนาดจริง เลือก <b>สีคาน</b> ที่แถบเครื่องมือ: ตามกลุ่ม หรือตามขนาด b×h (ดูคำอธิบายสีที่มุมขวาบนของผัง)</li>
 <li>กด <b>+ พื้น</b> แล้วคลิกมุมสองมุม เลือกชนิดพื้นและทิศพาดที่แท็บ “รายการที่เลือก” <i>ทิศพาดคือทิศที่แผ่นสำเร็จรูปวางพาด</i></li>
 <li>ดูผลที่แท็บ “ผลลัพธ์” คลิกคานเพื่อดูแผนภาพ M, V</li></ol>
 <h3>หลักการคำนวณ</h3><ul>
@@ -365,7 +410,9 @@ function onClick(e) {
     if (ex >= 0) { S.sel = { t: 'col', i: ex }; setTab('props'); update(); return; }   // มีเสาอยู่แล้ว: เลือกแทนการวางซ้ำ
     const gn = colName(p[0], p[1]);
     snapshot(); const id = gn && !idTaken(S.model.columns, 'id', gn) ? gn : gn ? uniqueId(gn, S.model.columns, 'id') : nextId('C', S.model.columns, 'id');
-    S.model.columns.push({ id, x: p[0], y: p[1] }); S.sel = { t: 'col', i: S.model.columns.length - 1 }; commit();
+    const last = S.model.columns[S.model.columns.length - 1], nc = { id, x: p[0], y: p[1] };
+    if (last && last.cx != null) nc.cx = last.cx; if (last && last.cy != null) nc.cy = last.cy;   // ใช้ขนาดเดียวกับเสาต้นล่าสุด
+    S.model.columns.push(nc); S.sel = { t: 'col', i: S.model.columns.length - 1 }; commit();
   } else if (S.tool === 'beam') {
     if (!S.draft) { S.draft = { t: 'beam', p }; update(); return; }
     let q = p; const a = S.draft.p;
@@ -402,6 +449,8 @@ function wire() {
   document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
   $('#btnUndo').onclick = undo; $('#btnDel').onclick = delSel; $('#btnFit').onclick = fit;
   ['optShowR', 'optShowM'].forEach(id => $('#' + id).onchange = draw);
+  $('#optColorBy').value = S.colorBy;
+  $('#optColorBy').onchange = e => { S.colorBy = e.target.value; try { localStorage.setItem('planBeam.colorBy', S.colorBy); } catch (x) {} draw(); };
   $('#btnExample').onclick = async () => {
     try {
       const r = await fetch('examples/ground-floor.json'); const j = await r.json(); loadModel(j, 'ตัวอย่าง'); setTab('results');
@@ -458,6 +507,7 @@ function init() {
   try { const t = localStorage.getItem('planBeam.model'); if (t) S.model = E.normalizeModel(JSON.parse(t)).model; } catch (e) { S.model = E.defaultModel(); }   // ข้อมูลค้างในเบราว์เซอร์เสีย -> เริ่มใหม่
   const ve = $('#appVer'); ve.textContent = 'v' + VER.version; ve.title = 'อัปเดตล่าสุด ' + VER.date;
   document.title += ' (v' + VER.version + ')';
+  try { if (localStorage.getItem('planBeam.colorBy') === 'size') S.colorBy = 'size'; } catch (e) {}
   wire(); setTab('general'); update(); fit();
   window.__S = S; window.__update = update;
 }
