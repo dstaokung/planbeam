@@ -371,7 +371,7 @@
     // 7) สรุปผลรายคาน/กลุ่ม/เสา
     const beamRes = beams.map(b => {
       const ln = b.line;
-      const r = { id: b.id, group: b.group, line: ln.name, dir: ln.dir, s0: b.s0, s1: b.s1, w: b.w, wSelf: b.wSelf + b.wWall + b.wExtra, bw: b.bw, bh: b.bh };
+      const r = { id: b.id, group: b.group, line: ln.name, dir: ln.dir, s0: b.s0, s1: b.s1, w: b.w, wSelf: b.wSelf + b.wWall + b.wExtra, wBeam: b.wSelf, wWall: b.wWall, wExtra: b.wExtra, bw: b.bw, bh: b.bh };
       if (ln.sol) {
         const e = envelope(ln.sol.elems, b.s0, b.s1);
         r.mp = e.mp; r.mn = e.mn; r.v = e.v;
