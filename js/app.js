@@ -64,6 +64,7 @@ function draw() {
   const w = svg.clientWidth, h = svg.clientHeight;
   let o = '';
   const sx = x => v.ox + x * v.s, sy = y => v.oy + y * v.s;
+  const labels = [], obstacles = [];   // ป้ายข้อความทั้งหมดจัดวางรวมกันตอนท้าย (กันซ้อน)
   // กริด
   const xs = m.grid.x, ys = m.grid.y;
   const xr = [Math.min(...xs.map(g => g.v), -1) - 1.2, Math.max(...xs.map(g => g.v), 1) + 1.2];
@@ -81,6 +82,7 @@ function draw() {
     const x1 = Math.min(s.x1, s.x2), x2 = Math.max(s.x1, s.x2), y1 = Math.min(s.y1, s.y2), y2 = Math.max(s.y1, s.y2);
     const sel = S.sel && S.sel.t === 'slab' && S.sel.i === i;
     const cx = sx((x1 + x2) / 2), cy = sy((y1 + y2) / 2);
+    obstacles.push({ box: [cx - 22, cy - 16, cx + 22, cy + 20], w: 1 });   // ชื่อพื้น + ลูกศร
     o += `<g data-t="slab" data-i="${i}" style="cursor:pointer"><rect x="${sx(x1)}" y="${sy(y1)}" width="${(x2 - x1) * v.s}" height="${(y2 - y1) * v.s}" fill="${s.type === 'precast' ? '#fff4d6' : '#dff1ff'}" fill-opacity="${sel ? .95 : .6}" stroke="${sel ? '#e0a800' : '#d0d7df'}" stroke-width="${sel ? 2 : 1}"/>`;
     o += `<text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="12" font-weight="600" fill="#6b5d2f">${esc(s.name || '')}</text>`;
     if (s.type === 'precast') {
@@ -113,17 +115,32 @@ function draw() {
     o += `<rect x="${g.X1}" y="${g.Y1}" width="${g.X2 - g.X1}" height="${g.Y2 - g.Y1}" fill="${g.err ? '#ffd9d9' : g.sel ? '#fff1b8' : tint(g.col)}"/>`;
     o += '</g>';
   });
-  // ป้ายคาน (วาดทีหลังให้อยู่บนสุด)
+  // ป้ายคาน: เสนอหลายตำแหน่งตามแนวคาน (กลาง, 1/3, 2/3, ...) ทั้งสองข้าง ให้ตัวจัดวางเลือกตำแหน่งที่ว่าง
+  const showM = $('#optShowM').checked;
   beamGeo.forEach(g => {
-    const { b, horiz, br, col } = g, mx = (g.X1 + g.X2) / 2, my = (g.Y1 + g.Y2) / 2, hw = horiz ? (g.Y2 - g.Y1) / 2 : (g.X2 - g.X1) / 2;
-    const extra = S.colorBy === 'size' ? ` ${sizeKey(b)}` : (b.group && b.group !== '-' ? ` (${esc(b.group)})` : '');
-    o += `<g data-t="beam" data-i="${g.i}" style="cursor:pointer">`;
-    o += `<text x="${horiz ? mx : mx + hw + 4}" y="${horiz ? my - hw - 4 : my}" text-anchor="${horiz ? 'middle' : 'start'}" font-size="11" fill="${col}" font-weight="600" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(b.id)}${extra}</text>`;
-    if ($('#optShowM').checked && br && !isNaN(br.mp)) {
-      const t = `M+${fmt(br.mp)} / M−${fmt(Math.abs(br.mn))}`;
-      o += `<text x="${horiz ? mx : mx + hw + 4}" y="${horiz ? my + hw + 12 : my + 13}" text-anchor="${horiz ? 'middle' : 'start'}" font-size="10" fill="#444" stroke="#fff" stroke-width="3" paint-order="stroke">${t}</text>`;
-    }
-    o += '</g>';
+    const { b, horiz, br, col } = g;
+    obstacles.push({ box: [g.X1, g.Y1, g.X2, g.Y2], w: 0.4, owner: 'b' + g.i });
+    const extra = S.colorBy === 'size' ? ` ${sizeKey(b)}` : (b.group && b.group !== '-' ? ` (${b.group})` : '');
+    const a0 = horiz ? sx(Math.min(b.x1, b.x2)) : sy(Math.min(b.y1, b.y2)), a1 = horiz ? sx(Math.max(b.x1, b.x2)) : sy(Math.max(b.y1, b.y2));
+    const ts = [0.5, 0.35, 0.65, 0.2, 0.8];
+    const sideA = [], sideB = [];   // A = บน/ขวา , B = ล่าง/ซ้าย
+    ts.forEach(t => {
+      const p = a0 + (a1 - a0) * t;
+      if (horiz) { sideA.push({ x: p, y: g.Y1 - 4, anchor: 'middle' }); sideB.push({ x: p, y: g.Y2 + 12, anchor: 'middle' }); }
+      else { sideA.push({ x: g.X2 + 4, y: p + 4, anchor: 'start' }); sideB.push({ x: g.X1 - 4, y: p + 4, anchor: 'end' }); }
+    });
+    const tag = `data-t="beam" data-i="${g.i}" style="cursor:pointer"`;
+    const idL = { pri: 1, text: b.id + extra, size: 11, weight: 600, fill: col, tag, cands: sideA.concat(sideB), owner: 'b' + g.i, must: true };
+    labels.push(idL);
+    if (showM && br && !isNaN(br.mp))
+      labels.push({ pri: 3, text: `M+${fmt(br.mp)} / M−${fmt(Math.abs(br.mn))}`, size: 10, weight: 400, fill: '#444', tag, owner: 'b' + g.i, kind: 'M',
+        // ให้อยู่ติดชื่อคานก่อน: คานนอน = ฝั่งตรงข้ามตำแหน่งเดียวกัน, คานตั้ง = บรรทัดใต้ชื่อ ; ไม่ว่างค่อยไปที่อื่น
+        cands: () => {
+          const c = idL.at, k = c ? sideA.concat(sideB).indexOf(c) : -1, n = ts.length;
+          if (k < 0) return sideB.concat(sideA);
+          const near = horiz ? [(k < n ? sideB : sideA)[k % n]] : [{ x: c.x, y: c.y + 14, anchor: c.anchor }, { x: c.x, y: c.y - 16, anchor: c.anchor }];
+          return near.concat(k < n ? sideB : sideA, k < n ? sideA : sideB);
+        } });
   });
   // เสา
   m.columns.forEach((c, i) => {
@@ -133,13 +150,20 @@ function draw() {
     o += `<g data-t="col" data-i="${i}" style="cursor:pointer"><rect x="${x - zx - 3}" y="${y - zy - 3}" width="${2 * zx + 6}" height="${2 * zy + 6}" fill="transparent"/>`;
     o += `<rect x="${x - zx}" y="${y - zy}" width="${2 * zx}" height="${2 * zy}" fill="${sel ? '#ffd24a' : '#2b2f36'}" stroke="${sel ? '#b07d00' : '#000'}" stroke-width="${sel ? 2 : 1}"/>`;
     o += `<path d="M${x - zx} ${y - zy} L${x + zx} ${y + zy} M${x + zx} ${y - zy} L${x - zx} ${y + zy}" stroke="${sel ? '#b07d00' : '#888'}" stroke-width="0.8"/>`;
-    o += `<text x="${x + zx + 3}" y="${y - zy - 3}" font-size="11" font-weight="700" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(c.id)}</text>`;
+    o += '</g>';
+    obstacles.push({ box: [x - zx, y - zy, x + zx, y + zy], w: 2 });
+    // มุมรอบเสา: ขวาบน ซ้ายบน ขวาล่าง ซ้ายล่าง
+    const NE = { x: x + zx + 3, y: y - zy - 3, anchor: 'start' }, NW = { x: x - zx - 3, y: y - zy - 3, anchor: 'end' };
+    const SE = { x: x + zx + 3, y: y + zy + 12, anchor: 'start' }, SW = { x: x - zx - 3, y: y + zy + 12, anchor: 'end' };
+    const tag = `data-t="col" data-i="${i}" style="cursor:pointer"`;
+    labels.push({ pri: 0, text: c.id, size: 11, weight: 700, fill: '#1d2733', tag, cands: [NE, NW, SE, SW], must: true });
     if ($('#optShowR').checked && res) {
       const cr = res.columns.find(q => q.col === c);
-      if (cr) o += `<text x="${x + zx + 3}" y="${y + zy + 12}" font-size="11" fill="${cr.R < 0 ? '#c00' : '#0a5'}" stroke="#fff" stroke-width="3" paint-order="stroke">${fmt(cr.R)} กก.</text>`;
+      if (cr) labels.push({ pri: 2, text: `${fmt(cr.R)} กก.`, size: 11, weight: 400, fill: cr.R < 0 ? '#c00' : '#0a5', tag, cands: [SE, SW, NE, NW], must: true });
     }
-    o += '</g>';
   });
+  const lp = placeLabels(labels, obstacles);
+  o += lp.svg; S.hiddenM = lp.hiddenM;
   // ร่างระหว่างวาด
   if (S.draft && S.mouse) {
     const [mx, my] = W2S(S.mouse[0], S.mouse[1]);
@@ -149,6 +173,40 @@ function draw() {
   if (S.mouse && S.tool !== 'select') { const [mx, my] = W2S(S.mouse[0], S.mouse[1]); o += `<circle cx="${mx}" cy="${my}" r="5" fill="none" stroke="#e44"/>`; }
   svg.innerHTML = o;
   drawLegend();
+  const hm = $('#hintM'); if (hm) { hm.hidden = !S.hiddenM; hm.textContent = S.hiddenM ? `ซ่อนค่า M ${S.hiddenM} คานเพราะที่ไม่พอ (ซูมเข้าเพื่อดู)` : ''; }
+}
+/* ---------- จัดวางป้ายกันซ้อน ----------
+ * แต่ละป้ายมีตำแหน่งให้เลือกหลายตำแหน่ง (cands) เรียงตามที่อยากได้
+ * วางตามลำดับความสำคัญ (pri น้อย = สำคัญ): ชื่อเสา > ชื่อคาน > แรงเสา > ค่า M
+ * เลือกตำแหน่งแรกที่ไม่ทับป้ายที่วางแล้วและสิ่งกีดขวาง (เสา, คานอื่น, ชื่อพื้น)
+ * ไม่มีที่ว่าง: ป้ายสำคัญ (must) วางตำแหน่งที่ทับน้อยที่สุด, ค่า M ซ่อนไว้ (ซูมเข้าจะเห็น) */
+let _mctx = null;
+function textW(t, size, weight) {
+  if (!_mctx) _mctx = document.createElement('canvas').getContext('2d');
+  _mctx.font = `${weight} ${size}px Tahoma, "Noto Sans Thai", sans-serif`;
+  return _mctx.measureText(t).width;
+}
+function placeLabels(labels, obstacles) {
+  const placed = [];
+  const ov = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+  let svg = '', hiddenM = 0;
+  labels.map((l, k) => Object.assign(l, { k })).sort((a, b) => a.pri - b.pri || a.k - b.k).forEach(l => {
+    const w = textW(l.text, l.size, l.weight) + 2, pad = 1;
+    let best = null, bestScore = Infinity;
+    for (const c of (typeof l.cands === 'function' ? l.cands() : l.cands)) {
+      const x0 = c.anchor === 'middle' ? c.x - w / 2 : c.anchor === 'end' ? c.x - w : c.x;
+      const box = [x0 - pad, c.y - l.size * 0.92 - pad, x0 + w + pad, c.y + l.size * 0.25 + pad];
+      let score = 0;
+      placed.forEach(p => { score += ov(box, p) * 3; });
+      obstacles.forEach(o => { if (o.owner !== l.owner || l.owner == null) score += ov(box, o.box) * o.w; });
+      if (score < bestScore - 1e-6) { bestScore = score; best = { c, box }; }
+      if (score < 0.5) break;   // ว่างพอ ใช้ตำแหน่งนี้เลย
+    }
+    if (bestScore >= 0.5 && !l.must) { if (l.kind === 'M') hiddenM++; return; }
+    placed.push(best.box); l.at = best.c;
+    svg += `<g ${l.tag}><text x="${best.c.x}" y="${best.c.y}" text-anchor="${best.c.anchor}" font-size="${l.size}" font-weight="${l.weight}" fill="${l.fill}" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(l.text)}</text></g>`;
+  });
+  return { svg, hiddenM };
 }
 function drawLegend() {   // คำอธิบายสีคาน มุมบนขวาของผัง
   const el = $('#legend'); if (!el) return;
@@ -355,6 +413,7 @@ const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</
 <li>กด <b>+ คาน</b> คลิกจุดเริ่มและจุดจบ (คานเอียงจะถูกจัดให้ตรงแนวนอน/แนวตั้งอัตโนมัติ) คานยาวที่ต้องการแบ่งชื่อกลุ่ม ให้วาดเป็นหลายท่อนต่อกัน หรือใช้ปุ่ม “แบ่งคานตรงกลาง”</li>
 <li>กด <b>+ เสา</b> แล้วคลิกตำแหน่งเสา (จะ snap เข้าจุดกริด/ปลายคาน) ขนาดเสาแก้ได้ในแท็บ “รายการที่เลือก” เสาต้นถัดไปจะใช้ขนาดเดียวกับต้นล่าสุด</li>
 <li>ผังวาดคานกว้างตามขนาด b จริง และเสาตามขนาดจริง เลือก <b>สีคาน</b> ที่แถบเครื่องมือ: ตามกลุ่ม หรือตามขนาด b×h (ดูคำอธิบายสีที่มุมขวาบนของผัง)</li>
+<li>ป้ายชื่อและตัวเลขในผังจัดวางอัตโนมัติไม่ให้ซ้อนกัน ถ้าที่ไม่พอจะซ่อนค่า M บางคาน (มีแจ้งที่มุมซ้ายบน) ซูมเข้าเพื่อดู หรือดูครบในแท็บ “ผลลัพธ์”</li>
 <li>กด <b>+ พื้น</b> แล้วคลิกมุมสองมุม เลือกชนิดพื้นและทิศพาดที่แท็บ “รายการที่เลือก” <i>ทิศพาดคือทิศที่แผ่นสำเร็จรูปวางพาด</i></li>
 <li>ดูผลที่แท็บ “ผลลัพธ์” คลิกคานเพื่อดูแผนภาพ M, V</li></ol>
 <h3>หลักการคำนวณ</h3><ul>
