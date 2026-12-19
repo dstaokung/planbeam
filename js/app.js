@@ -23,6 +23,21 @@ const tint = (hex, f = 0.72) => {   // ผสมสีกับขาว ใช�
   return '#' + c.map(x => x.toString(16).padStart(2, '0')).join('');
 };
 
+/* ---------- การเลือก ----------
+ * S.sel = null | {t, i} (ชิ้นเดียว) | {t:'multi', items:[{t,i}...]} (หลายชิ้น) ; t = beam | col | slab */
+const ARR = { beam: 'beams', col: 'columns', slab: 'slabs' };
+const TNAME = { beam: 'คาน', col: 'เสา', slab: 'พื้น' };
+function selItems() { return !S.sel ? [] : S.sel.t === 'multi' ? S.sel.items : [S.sel]; }
+function isSel(t, i) { return selItems().some(x => x.t === t && x.i === i); }
+function setSel(items) {
+  const seen = new Set(), u = items.filter(x => { const k = x.t + x.i; if (seen.has(k)) return false; seen.add(k); return true; });
+  S.sel = !u.length ? null : u.length === 1 ? { t: u[0].t, i: u[0].i } : { t: 'multi', items: u };
+}
+function toggleSel(t, i) { const it = selItems(); setSel(isSel(t, i) ? it.filter(x => !(x.t === t && x.i === i)) : it.concat([{ t, i }])); }
+function selectAll(types = ['beam', 'col', 'slab']) {
+  const items = []; types.forEach(t => S.model[ARR[t]].forEach((_, i) => items.push({ t, i }))); setSel(items);
+}
+
 /* ---------- เก็บ/ย้อนกลับ ---------- */
 // hist = สถานะก่อนหน้า (ย้อนกลับ), redo = สถานะที่ย้อนออกมา (ทำซ้ำ) ; แก้ไขใหม่เมื่อไรล้าง redo
 function snapshot() { S.hist.push(JSON.stringify(S.model)); if (S.hist.length > 100) S.hist.shift(); S.redo = []; }
@@ -88,7 +103,7 @@ function draw() {
   // พื้น
   m.slabs.forEach((s, i) => {
     const x1 = Math.min(s.x1, s.x2), x2 = Math.max(s.x1, s.x2), y1 = Math.min(s.y1, s.y2), y2 = Math.max(s.y1, s.y2);
-    const sel = S.sel && S.sel.t === 'slab' && S.sel.i === i;
+    const sel = isSel('slab', i);
     const cx = sx((x1 + x2) / 2), cy = sy((y1 + y2) / 2);
     // ชื่อพื้น + ความหนา (หรือ DL ถ้ากำหนดเอง) ; ความหนาไม่เท่าค่าทั่วไปใช้สีเด่น
     const d = E.slabDL(s, m.loads), tCm = +(d.t * 100).toFixed(1);
@@ -117,7 +132,7 @@ function draw() {
     if (X2 - X1 < minW) { const c = (X1 + X2) / 2; X1 = c - minW / 2; X2 = c + minW / 2; }
     if (Y2 - Y1 < minW) { const c = (Y1 + Y2) / 2; Y1 = c - minW / 2; Y2 = c + minW / 2; }
     const br = res && res.beams.find(q => q.id === b.id);
-    return { b, i, X1, Y1, X2, Y2, horiz, br, err: br && isNaN(br.mp), col: beamColor(b), sel: S.sel && S.sel.t === 'beam' && S.sel.i === i };
+    return { b, i, X1, Y1, X2, Y2, horiz, br, err: br && isNaN(br.mp), col: beamColor(b), sel: isSel('beam', i) };
   });
   beamGeo.forEach(g => {
     const e = g.sel ? 2.5 : 1.2;
@@ -169,7 +184,7 @@ function draw() {
   }
   // เสา
   m.columns.forEach((c, i) => {
-    const sel = S.sel && S.sel.t === 'col' && S.sel.i === i;
+    const sel = isSel('col', i);
     const [x, y] = W2S(c.x, c.y);
     const zx = Math.max(4, (c.cx ?? DEF_COL) * v.s / 2), zy = Math.max(4, (c.cy ?? DEF_COL) * v.s / 2);   // ครึ่งขนาดจริง (ขั้นต่ำ 4 px)
     o += `<g data-t="col" data-i="${i}" style="cursor:pointer"><rect x="${x - zx - 3}" y="${y - zy - 3}" width="${2 * zx + 6}" height="${2 * zy + 6}" fill="transparent"/>`;
@@ -194,6 +209,10 @@ function draw() {
     const [mx, my] = W2S(S.mouse[0], S.mouse[1]);
     if (S.draft.t === 'beam') { const [ax, ay] = W2S(S.draft.p[0], S.draft.p[1]); o += `<line x1="${ax}" y1="${ay}" x2="${mx}" y2="${my}" stroke="#1f6feb" stroke-width="3" stroke-dasharray="6 4"/>`; }
     if (S.draft.t === 'slab') { const [ax, ay] = W2S(S.draft.p[0], S.draft.p[1]); o += `<rect x="${Math.min(ax, mx)}" y="${Math.min(ay, my)}" width="${Math.abs(mx - ax)}" height="${Math.abs(my - ay)}" fill="#1f6feb" fill-opacity=".12" stroke="#1f6feb" stroke-dasharray="6 4"/>`; }
+  }
+  if (S.box) {   // กรอบเลือก: ลากไปขวา = ต้องอยู่ในกรอบทั้งชิ้น (เส้นทึบ), ลากไปซ้าย = แตะกรอบก็เลือก (เส้นประ)
+    const b = S.box, win = b.x1 >= b.x0;
+    o += `<rect x="${Math.min(b.x0, b.x1)}" y="${Math.min(b.y0, b.y1)}" width="${Math.abs(b.x1 - b.x0)}" height="${Math.abs(b.y1 - b.y0)}" fill="${win ? '#1f6feb' : '#2ca02c'}" fill-opacity=".08" stroke="${win ? '#1f6feb' : '#2ca02c'}" ${win ? '' : 'stroke-dasharray="6 4"'}/>`;
   }
   if (S.mouse && S.tool !== 'select') { const [mx, my] = W2S(S.mouse[0], S.mouse[1]); o += `<circle cx="${mx}" cy="${my}" r="5" fill="none" stroke="#e44"/>`; }
   svg.innerHTML = o;
@@ -310,9 +329,61 @@ function bindId(id, obj, arr, key, label) {   // แก้รหัส: ห้�
     snapshot(); obj[key] = v; commit();
   };
 }
+function renderMulti(el) {
+  const m = S.model, items = selItems();
+  const by = { beam: [], col: [], slab: [] }; items.forEach(x => { const o = m[ARR[x.t]][x.i]; if (o) by[x.t].push(o); });
+  const cnt = Object.keys(by).filter(t => by[t].length).map(t => `${TNAME[t]} ${by[t].length}`).join(', ');
+  // ช่องกรอกของหลายชิ้น: ค่าเท่ากันทุกชิ้นแสดงค่า ไม่เท่ากันเว้นว่าง (หลายค่า) ; แก้แล้วใช้กับทุกชิ้นของชนิดนั้น
+  const same = (arr, f) => { const v = arr.map(f); return v.every(x => x === v[0]) ? v[0] : undefined; };
+  const mf = (label, id, v, type = 'number', step = '0.01') => `<label>${label}</label><input id="${id}" type="${type}" ${type === 'number' ? `step="${step}"` : ''} value="${esc(v ?? '')}" placeholder="${v === undefined ? 'หลายค่า' : ''}">`;
+  let h = `<h3>เลือก ${items.length} รายการ</h3><p class="note">${cnt} · Shift+คลิก เพื่อเพิ่ม/เอาออก · แก้ค่าด้านล่างจะใช้กับทุกรายการที่เลือกของชนิดนั้น</p>
+    <div class="btnrow">${['beam', 'col', 'slab'].filter(t => by[t].length && by[t].length < items.length).map(t => `<button data-only="${t}">เหลือเฉพาะ${TNAME[t]}</button>`).join('')}</div>`;
+  if (by.beam.length) {
+    const wall = same(by.beam, b => b.wall !== false);
+    h += `<h3>คาน ${by.beam.length} ตัว</h3><div class="f">
+      ${mf('กลุ่ม (ขนาดเหล็กเสริม)', 'm_group', same(by.beam, b => b.group), 'text')}
+      ${mf('กว้าง b (ม.)', 'm_b', same(by.beam, b => b.b ?? DEF_B))}${mf('ลึก h (ม.)', 'm_h', same(by.beam, b => b.h ?? DEF_H))}
+      ${mf('น้ำหนักเพิ่ม (กก./ม.)', 'm_extra', same(by.beam, b => b.extraUDL ?? 0), 'number', 1)}
+      <label>มีผนังบนคาน</label><select id="m_wall"><option value="">${wall === undefined ? '(หลายค่า) ไม่เปลี่ยน' : 'ไม่เปลี่ยน'}</option><option value="1" ${wall === true ? 'selected' : ''}>มีผนัง</option><option value="0" ${wall === false ? 'selected' : ''}>ไม่มีผนัง</option></select></div>
+      <p class="note">คาน: ${by.beam.map(b => esc(b.id)).join(', ')}</p>`;
+  }
+  if (by.col.length) {
+    h += `<h3>เสา ${by.col.length} ต้น</h3><div class="f">
+      ${mf('ขนาดด้าน x (ม.)', 'm_cx', same(by.col, c => c.cx ?? DEF_COL))}${mf('ขนาดด้าน y (ม.)', 'm_cy', same(by.col, c => c.cy ?? DEF_COL))}</div>
+      <p class="note">เสา: ${by.col.map(c => esc(c.id)).join(', ')}</p>`;
+  }
+  if (by.slab.length) {
+    const ty = same(by.slab, s => s.type === 'precast' ? 'precast' : 'cast'), tv = same(by.slab, s => s.t ?? null);   // null = ใช้ค่าทั่วไปทุกแผ่น, undefined = หลายค่า
+    h += `<h3>พื้น ${by.slab.length} แผ่น</h3><div class="f">
+      <label>ชนิดพื้น</label><select id="m_type"><option value="">${ty === undefined ? '(หลายค่า) ไม่เปลี่ยน' : 'ไม่เปลี่ยน'}</option><option value="precast" ${ty === 'precast' ? 'selected' : ''}>แผ่นพื้นสำเร็จรูป</option><option value="cast" ${ty === 'cast' ? 'selected' : ''}>หล่อในที่</option></select>
+      ${mf(`ความหนา (ซม.) ว่าง=${+(m.loads.slabT * 100).toFixed(2)}`, 'm_t', tv === undefined ? undefined : tv == null ? '' : +(tv * 100).toFixed(2), 'number', 0.5)}
+      ${mf('วัสดุปูผิว+ฝ้า (กก./ตร.ม.) ว่าง=ค่าทั่วไป', 'm_finish', same(by.slab, s => s.finish ?? ''), 'number', 1)}
+      ${mf('LL (กก./ตร.ม.) ว่าง=ค่าทั่วไป', 'm_LL', same(by.slab, s => s.LL ?? ''), 'number', 1)}</div>
+      <p class="note">พื้น: ${by.slab.map(s => esc(s.name)).join(', ')}</p>`;
+  }
+  h += `<div style="margin-top:10px"><button id="m_del">ลบทั้ง ${items.length} รายการ</button></div>`;
+  el.innerHTML = h;
+  el.querySelectorAll('[data-only]').forEach(b => b.onclick = () => { setSel(items.filter(x => x.t === b.dataset.only)); update(); });
+  const apply = (arr, f) => { snapshot(); arr.forEach(f); commit(); };
+  const numIn = (id, arr, key, opt, scale = 1) => { const e = $('#' + id); if (!e) return; e.onchange = () => {
+    const v = readNum(e, null, opt); if (v === null) return;
+    apply(arr, o => { if (v === undefined) delete o[key]; else o[key] = v / scale; }); }; };
+  if (by.beam.length) {
+    $('#m_group').onchange = e => { const v = e.target.value.trim(); if (!v) { e.target.value = e.target.defaultValue; return; } apply(by.beam, b => { b.group = v; }); };
+    numIn('m_b', by.beam, 'b', { pos: true }); numIn('m_h', by.beam, 'h', { pos: true }); numIn('m_extra', by.beam, 'extraUDL', {});
+    $('#m_wall').onchange = e => { if (!e.target.value) return; apply(by.beam, b => { b.wall = e.target.value === '1'; }); };
+  }
+  if (by.col.length) { numIn('m_cx', by.col, 'cx', { pos: true }); numIn('m_cy', by.col, 'cy', { pos: true }); }
+  if (by.slab.length) {
+    $('#m_type').onchange = e => { if (!e.target.value) return; apply(by.slab, s => { s.type = e.target.value; if (s.type === 'precast' && !s.dir) s.dir = 'X'; }); };
+    numIn('m_t', by.slab, 't', { pos: true, blank: true }, 100); numIn('m_finish', by.slab, 'finish', { min0: true, blank: true }); numIn('m_LL', by.slab, 'LL', { min0: true, blank: true });
+  }
+  $('#m_del').onclick = delSel;
+}
 function renderProps() {
   const m = S.model, el = $('#tab-props'), sel = S.sel;
-  if (!sel) { el.innerHTML = '<p class="note">ยังไม่ได้เลือกอะไร คลิกคาน เสา หรือพื้นในผังเพื่อแก้ไขข้อมูล</p>'; return; }
+  if (sel && sel.t === 'multi') return renderMulti(el);
+  if (!sel) { el.innerHTML = '<p class="note">ยังไม่ได้เลือกอะไร คลิกคาน เสา หรือพื้นในผังเพื่อแก้ไขข้อมูล<br>เลือกหลายรายการ: Shift+คลิก, Shift+ลากกรอบ หรือ Ctrl+A (เลือกทั้งหมด)</p>'; return; }
   let h = '';
   if (sel.t === 'beam') {
     const b = m.beams[sel.i]; if (!b) { S.sel = null; return renderProps(); }
@@ -323,7 +394,7 @@ function renderProps() {
       ${field('น้ำหนักเพิ่ม (กก./ม.)', 'p_extra', b.extraUDL ?? 0, 'number', 1)}
       <label>มีผนังบนคาน</label><input id="p_wall" type="checkbox" ${b.wall === false ? '' : 'checked'}></div>
       <p class="note">คานต่อเนื่องคือคานที่อยู่แนวเดียวกันและต่อชนปลายกัน ชื่อกลุ่มต่างกันได้ (ใช้แยกขนาดเหล็กเสริม) ระบบจะคำนวณเป็นคานต่อเนื่องเส้นเดียว แล้วสรุปค่าสูงสุดตามกลุ่ม</p>
-      <button id="p_split">แบ่งคานตรงกลาง</button>`;
+      <button id="p_split">แบ่งคานตรงกลาง</button> <button id="p_selGroup">เลือกทุกคานกลุ่ม ${esc(b.group || '-')}</button> <button id="p_selSize">เลือกทุกคานขนาด ${sizeKey(b)}</button>`;
     el.innerHTML = h;
     const bind = (id, k, num, opt) => { $('#' + id).onchange = e => {
       let v = e.target.value; if (num) { v = readNum(e.target, b[k], opt); if (v == null) return; }
@@ -331,6 +402,8 @@ function renderProps() {
     bindId('p_id', b, m.beams, 'id', 'คาน'); bind('p_group', 'group'); bind('p_x1', 'x1', 1); bind('p_y1', 'y1', 1); bind('p_x2', 'x2', 1); bind('p_y2', 'y2', 1);
     bind('p_b', 'b', 1, { pos: true }); bind('p_h', 'h', 1, { pos: true }); bind('p_extra', 'extraUDL', 1);
     $('#p_wall').onchange = e => { snapshot(); b.wall = e.target.checked; commit(); };
+    $('#p_selGroup').onclick = () => { setSel(m.beams.map((x, i) => ({ t: 'beam', i, x })).filter(o => (o.x.group || '-') === (b.group || '-'))); update(); };
+    $('#p_selSize').onclick = () => { setSel(m.beams.map((x, i) => ({ t: 'beam', i, x })).filter(o => sizeKey(o.x) === sizeKey(b))); update(); };
     $('#p_split').onclick = () => {
       snapshot(); const mx = r2((b.x1 + b.x2) / 2), my = r2((b.y1 + b.y2) / 2);
       const base = b.id, n = Object.assign({}, b, { x1: mx, y1: my }); b.x2 = mx; b.y2 = my;
@@ -450,6 +523,7 @@ const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</
 <li>ปุ่ม <b>แสดงค่า</b> ที่แถบเครื่องมือเปิด/ปิดค่าบนผังทีละอย่าง: แรงเสา (กก.), M+ และ M− (กก.·ม.), V แรงเฉือนสูงสุด (กก.), w น้ำหนักแผ่สูงสุดบนคาน (กก./ม.) ปุ่ม “ซ่อนทั้งหมด” ปิดทุกค่า</li>
 <li>ป้ายชื่อและตัวเลขในผังจัดวางอัตโนมัติไม่ให้ซ้อนกัน ถ้าที่ไม่พอจะซ่อนค่าแรงบางคาน (มีแจ้งที่มุมซ้ายบน) ซูมเข้าเพื่อดู หรือดูครบในแท็บ “ผลลัพธ์”</li>
 <li>กด <b>+ พื้น</b> แล้วคลิกมุมสองมุม เลือกชนิดพื้นและทิศพาดที่แท็บ “รายการที่เลือก” <i>ทิศพาดคือทิศที่แผ่นสำเร็จรูปวางพาด</i> กำหนดความหนาพื้นตั้งต้นในแท็บ “ข้อมูลทั่วไป” และแก้เป็นรายแผ่นได้ DL = ความหนา × คอนกรีต + วัสดุปูผิว/ฝ้า</li>
+<li><b>เลือกหลายรายการ</b>: Shift+คลิก (หรือ Ctrl+คลิก) เพิ่ม/เอาออกทีละชิ้น, Shift+ลากกรอบ: ลากไปทางขวา = เลือกเฉพาะที่อยู่ในกรอบทั้งชิ้น ลากไปทางซ้าย = แตะกรอบก็เลือก, Ctrl+A เลือกทั้งหมด แล้วแก้กลุ่ม/ขนาดคาน ผนัง ขนาดเสา ความหนาพื้น หรือลบพร้อมกันในแท็บ “รายการที่เลือก” ในคานเดี่ยวมีปุ่มเลือกทุกคานกลุ่มเดียวกัน/ขนาดเดียวกัน</li>
 <li><b>ลากย้าย</b> (เครื่องมือ “เลือก”): ลากเสาเพื่อย้าย, ลากปลายคานเพื่อยืด/หดคาน (คานนอนเลื่อนแนว x คานตั้งเลื่อนแนว y) ตำแหน่งจะ snap เข้ากริด/ปลายคาน/เสา คานที่เลือกมีจุดจับสีขาวที่ปลาย ลากได้แม้อยู่ใต้เสา ตรงมุมที่คานชนกันจะเลือกคานตามทิศที่ลาก กด Esc ระหว่างลากเพื่อยกเลิก ย้อนกลับได้ด้วย Ctrl+Z<br><small>ย้ายเฉพาะชิ้นที่ลาก คาน/เสาที่ต่ออยู่ไม่ขยับตาม</small></li>
 <li>ดูผลที่แท็บ “ผลลัพธ์” คลิกคานเพื่อดูแผนภาพ M, V</li></ol>
 <h3>หลักการคำนวณ</h3><ul>
@@ -465,7 +539,7 @@ function update() {
   S.res = E.analyze(S.model);
   draw(); renderGeneral(); renderProps(); renderResults();
   $('#tab-help').innerHTML = HELP + `<p class="note">PlanBeam เวอร์ชัน ${VER.version} (อัปเดต ${VER.date}) · ดูประวัติการปรับปรุงใน CHANGELOG.md</p>`;
-  const hints = { select: 'คลิกเพื่อเลือก · ลากเสาหรือปลายคานเพื่อย้าย · ลากพื้นหลังเพื่อเลื่อน · ลูกกลิ้ง = ซูม', beam: S.draft ? 'คลิกจุดจบของคาน (Esc ยกเลิก)' : 'คลิกจุดเริ่มต้นของคาน', column: 'คลิกตำแหน่งเสา', slab: S.draft ? 'คลิกมุมตรงข้ามของพื้น' : 'คลิกมุมแรกของพื้น' };
+  const hints = { select: 'คลิกเพื่อเลือก · ลากเสาหรือปลายคานเพื่อย้าย · Shift+คลิก/Shift+ลากกรอบ = เลือกหลายรายการ · ลากพื้นหลังเพื่อเลื่อน · ลูกกลิ้ง = ซูม', beam: S.draft ? 'คลิกจุดจบของคาน (Esc ยกเลิก)' : 'คลิกจุดเริ่มต้นของคาน', column: 'คลิกตำแหน่งเสา', slab: S.draft ? 'คลิกมุมตรงข้ามของพื้น' : 'คลิกมุมแรกของพื้น' };
   $('#hint').textContent = hints[S.tool];
   document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === S.tool));
   $('#btnUndo').disabled = !S.hist.length; $('#btnRedo').disabled = !S.redo.length;
@@ -477,9 +551,11 @@ function setTab(t) {
 }
 function setTool(t) { S.tool = t; S.draft = null; update(); }
 function delSel() {
-  const s = S.sel; if (!s) return; snapshot();
-  const arr = s.t === 'beam' ? S.model.beams : s.t === 'col' ? S.model.columns : S.model.slabs;
-  arr.splice(s.i, 1); S.sel = null; commit();
+  const items = selItems(); if (!items.length) return;
+  if (items.length > 1 && !confirm(`ลบ ${items.length} รายการที่เลือก? (ย้อนกลับได้ด้วย Ctrl+Z)`)) return;
+  snapshot();
+  items.slice().sort((a, b) => b.i - a.i).forEach(x => S.model[ARR[x.t]].splice(x.i, 1));   // ลบจาก index มากไปน้อย ไม่ให้ index เลื่อน
+  S.sel = null; commit();
 }
 
 /* ---------- เมาส์ ---------- */
@@ -497,7 +573,10 @@ function onClick(e) {
   const svg = $('#svg'), rc = svg.getBoundingClientRect(), px = e.clientX - rc.left, py = e.clientY - rc.top;
   const tgt = e.target.closest('[data-t]');
   if (S.tool === 'select') {
-    if (tgt) { S.sel = { t: tgt.dataset.t, i: +tgt.dataset.i }; setTab(S.tab === 'results' ? 'results' : 'props'); } else S.sel = null;
+    const add = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (tgt && add) { toggleSel(tgt.dataset.t, +tgt.dataset.i); setTab('props'); }
+    else if (tgt) { S.sel = { t: tgt.dataset.t, i: +tgt.dataset.i }; setTab(S.tab === 'results' ? 'results' : 'props'); }
+    else if (!add) S.sel = null;
     update(); return;
   }
   const p = snapPoint(px, py);
@@ -524,6 +603,18 @@ function onClick(e) {
     S.sel = { t: 'slab', i: S.model.slabs.length - 1 }; S.draft = null; setTab('props'); commit();
   }
 }
+/* รายการที่โดนกรอบเลือก: ลากไปขวา (window) = ต้องอยู่ในกรอบทั้งชิ้น ; ลากไปซ้าย (crossing) = แตะกรอบก็เลือก */
+function boxHits(b) {
+  const [ax, ay] = S2W(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1)), [bx, by] = S2W(Math.max(b.x0, b.x1), Math.max(b.y0, b.y1));
+  const win = b.x1 >= b.x0, m = S.model, out = [];
+  const inside = (x1, y1, x2, y2) => Math.min(x1, x2) >= ax && Math.max(x1, x2) <= bx && Math.min(y1, y2) >= ay && Math.max(y1, y2) <= by;
+  const touch = (x1, y1, x2, y2) => Math.max(x1, x2) >= ax && Math.min(x1, x2) <= bx && Math.max(y1, y2) >= ay && Math.min(y1, y2) <= by;
+  const hit = (x1, y1, x2, y2) => win ? inside(x1, y1, x2, y2) : touch(x1, y1, x2, y2);
+  m.beams.forEach((o, i) => { if (hit(o.x1, o.y1, o.x2, o.y2)) out.push({ t: 'beam', i }); });
+  m.columns.forEach((o, i) => { if (inside(o.x, o.y, o.x, o.y)) out.push({ t: 'col', i }); });
+  m.slabs.forEach((o, i) => { if (hit(o.x1, o.y1, o.x2, o.y2)) out.push({ t: 'slab', i }); });
+  return out;
+}
 /* ---------- ลากย้ายเสา / ปลายคาน ---------- */
 // คืนสิ่งที่ลากได้ใต้เมาส์ ลำดับ: 1) ปลายของคานที่เลือกอยู่ (จุดจับ แม้อยู่ใต้เสา) 2) เสา 3) ปลายคาน (ใกล้ปลาย ~10 px)
 // ตรงมุมที่หลายคานมาชนกัน เก็บไว้ทุกตัว (cands) แล้วเลือกตามทิศที่ลาก: ลากแนวนอน = คานนอน, แนวตั้ง = คานตั้ง
@@ -540,7 +631,7 @@ function beamEndsNear(px, py, only) {
   return out.sort((a, b) => a.dist - b.dist);
 }
 function dragTarget(el, px, py) {
-  if (S.sel && S.sel.t === 'beam') { const c = beamEndsNear(px, py, S.sel.i); if (c.length) return c[0]; }
+  if (S.sel && S.sel.t === 'beam') { const c = beamEndsNear(px, py, S.sel.i); if (c.length) return c[0]; }   // (เลือกหลายชิ้น = ไม่มีจุดจับ)
   const g = el && el.closest && el.closest('[data-t]'); if (!g) return null;
   if (g.dataset.t === 'col') return { t: 'col', i: +g.dataset.i };
   if (g.dataset.t !== 'beam') return null;
@@ -578,6 +669,11 @@ function wire() {
   const local = e => { const rc = svg.getBoundingClientRect(); return [e.clientX - rc.left, e.clientY - rc.top]; };
   svg.addEventListener('pointerdown', e => {
     svg._skip = false;   // ธงข้ามคลิกหลังลาก ใช้ได้แค่คลิกที่ตามมาทันที (บางครั้งเบราว์เซอร์ไม่ส่งคลิกหลังลาก ธงจะค้าง)
+    if (S.tool === 'select' && e.button === 0 && e.shiftKey) {   // Shift+ลาก = กรอบเลือก ; Shift+คลิก (ไม่ลาก) = เพิ่ม/เอาออกชิ้นที่คลิก
+      const [px, py] = local(e), g = e.target.closest('[data-t]');
+      S.box = { x0: px, y0: py, x1: px, y1: py, moved: false, base: selItems(), hit: g ? { t: g.dataset.t, i: +g.dataset.i } : null };
+      svg.setPointerCapture(e.pointerId); return;
+    }
     if (S.tool === 'select' && e.button === 0) {
       const d = dragTarget(e.target, ...local(e));
       if (d) { S.drag = Object.assign(d, { x0: e.clientX, y0: e.clientY, moved: false }); svg.setPointerCapture(e.pointerId); return; }
@@ -587,12 +683,21 @@ function wire() {
   svg.addEventListener('pointermove', e => {
     const [px, py] = local(e);
     if (S.drag) { dragMove(e, px, py); return; }
+    if (S.box) { S.box.x1 = px; S.box.y1 = py; if (Math.abs(px - S.box.x0) + Math.abs(py - S.box.y0) > 4) S.box.moved = true; draw(); return; }
     if (pan) { const dx = e.clientX - pan.x, dy = e.clientY - pan.y; if (Math.abs(dx) + Math.abs(dy) > 3) moved = true; S.view.ox = pan.ox + dx; S.view.oy = pan.oy + dy; draw(); return; }
     S.mouse = snapPoint(px, py); $('#coord').textContent = `x ${S.mouse[0].toFixed(2)}  y ${S.mouse[1].toFixed(2)} ม.`;
     if (S.tool !== 'select') draw();
     else { const d = dragTarget(e.target, px, py); svg.style.cursor = !d ? '' : d.t === 'col' ? 'move' : d.horiz ? 'ew-resize' : 'ns-resize'; }
   });
   svg.addEventListener('pointerup', e => {
+    if (S.box) {
+      const b = S.box; S.box = null;
+      svg._skip = true;   // จัดการที่นี่แล้ว ไม่ต้องให้ click ทำซ้ำ
+      if (b.moved) setSel(b.base.concat(boxHits(b)));
+      else if (b.hit) toggleSel(b.hit.t, b.hit.i);
+      setTab('props'); update();
+      return;
+    }
     if (S.drag) {
       const d = S.drag; S.drag = null;
       if (d.moved) { svg._skip = true; S.sel = d.t === 'col' ? { t: 'col', i: d.i } : { t: 'beam', i: d.i }; commit(); }
@@ -641,8 +746,10 @@ function wire() {
   window.addEventListener('keydown', e => {
     if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
     const k = e.key.toLowerCase();
-    if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
+    if ((e.ctrlKey || e.metaKey) && k === 'a') { e.preventDefault(); selectAll(); setTab('props'); update(); }
+    else if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
     else if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); }
+    else if (k === 'escape' && S.box) { S.box = null; draw(); }
     else if (k === 'escape' && S.drag) { const d = S.drag; S.drag = null; if (d.moved) { undo(); S.redo.pop(); $('#btnRedo').disabled = !S.redo.length; } }
     else if (k === 'escape') { S.draft = null; if (S.tool !== 'select') setTool('select'); else { S.sel = null; update(); } }
     else if (k === 'delete' || k === 'backspace') delSel();
