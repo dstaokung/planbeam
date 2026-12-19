@@ -46,3 +46,6 @@ svg text{font-family:Tahoma,"Noto Sans Thai",sans-serif}
 #legend span{display:inline-block;width:22px;height:8px;border:1.5px solid}
 .opts select{width:auto;padding:1px 4px}
 #hintM{position:absolute;left:10px;top:8px;background:rgba(255,248,220,.95);border:1px solid #f0d78a;padding:2px 8px;border-radius:5px;font-size:12px;color:#6b5d2f}
+.lbl{font-size:13px;color:#445;margin-right:2px}
+button.tg{padding:4px 8px;min-width:34px}
+button.tg:not(.on){color:#7a8796;background:#f4f6f9}

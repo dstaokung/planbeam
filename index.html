@@ -29,10 +29,16 @@
       <button id="btnCsv">ส่งออก Excel (.csv)</button>
       <input type="file" id="fileIn" accept=".json,application/json" hidden>
     </div>
+    <div class="grp" id="show"><span class="lbl">แสดงค่า</span>
+      <button data-show="R" class="tg" title="แรงปฏิกิริยาที่เสา (กก.)">แรงเสา</button>
+      <button data-show="Mp" class="tg" title="โมเมนต์บวกสูงสุดในคาน (กก.·ม.)">M+</button>
+      <button data-show="Mn" class="tg" title="โมเมนต์ลบสูงสุดในคาน (กก.·ม.)">M−</button>
+      <button data-show="V" class="tg" title="แรงเฉือนสูงสุดในคาน (กก.)">V</button>
+      <button data-show="w" class="tg" title="น้ำหนักแผ่สูงสุดบนคาน (กก./ม.)">w</button>
+      <button id="showNone" title="ปิดทุกค่า ให้ผังเหลือแค่ชื่อ">ซ่อนทั้งหมด</button>
+    </div>
     <div class="grp opts">
       <label><input type="checkbox" id="optSnap" checked> snap</label>
-      <label><input type="checkbox" id="optShowR" checked> แสดงแรงเสา</label>
-      <label><input type="checkbox" id="optShowM" checked> แสดง M สูงสุดบนคาน</label>
       <label>สีคาน <select id="optColorBy"><option value="group">ตามกลุ่ม</option><option value="size">ตามขนาด</option></select></label>
     </div>
   </div>

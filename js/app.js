@@ -7,7 +7,8 @@ const fmt = (v, d = 0) => (v == null || isNaN(v)) ? '-' : Number(v).toLocaleStri
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const r2 = v => Math.round(v * 100) / 100;
 
-const S = { colorBy: 'group', model: E.defaultModel(), sel: null, tool: 'select', view: { s: 60, ox: 80, oy: 80 }, res: null, hist: [], draft: null, mouse: null, tab: 'general' };
+const SHOW_DEF = { R: true, Mp: true, Mn: true, V: false, w: false };   // ค่าที่แสดงบนผัง (ปุ่มเปิด/ปิด)
+const S = { show: Object.assign({}, SHOW_DEF), colorBy: 'group', model: E.defaultModel(), sel: null, tool: 'select', view: { s: 60, ox: 80, oy: 80 }, res: null, hist: [], draft: null, mouse: null, tab: 'general' };
 const PAL = ['#1f77b4', '#d62728', '#2ca02c', '#9467bd', '#ff7f0e', '#17becf', '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22'];
 const gcol = {};
 const groupColor = g => gcol[g] || (gcol[g] = PAL[Object.keys(gcol).length % PAL.length]);
@@ -116,7 +117,6 @@ function draw() {
     o += '</g>';
   });
   // ป้ายคาน: เสนอหลายตำแหน่งตามแนวคาน (กลาง, 1/3, 2/3, ...) ทั้งสองข้าง ให้ตัวจัดวางเลือกตำแหน่งที่ว่าง
-  const showM = $('#optShowM').checked;
   beamGeo.forEach(g => {
     const { b, horiz, br, col } = g;
     obstacles.push({ box: [g.X1, g.Y1, g.X2, g.Y2], w: 0.4, owner: 'b' + g.i });
@@ -132,8 +132,15 @@ function draw() {
     const tag = `data-t="beam" data-i="${g.i}" style="cursor:pointer"`;
     const idL = { pri: 1, text: b.id + extra, size: 11, weight: 600, fill: col, tag, cands: sideA.concat(sideB), owner: 'b' + g.i, must: true };
     labels.push(idL);
-    if (showM && br && !isNaN(br.mp))
-      labels.push({ pri: 3, text: `M+${fmt(br.mp)} / M−${fmt(Math.abs(br.mn))}`, size: 10, weight: 400, fill: '#444', tag, owner: 'b' + g.i, kind: 'M',
+    const parts = [];   // ค่าแรงที่เปิดแสดง รวมเป็นป้ายเดียว
+    if (br && !isNaN(br.mp)) {
+      if (S.show.Mp) parts.push(`M+${fmt(br.mp)}`);
+      if (S.show.Mn) parts.push(`M−${fmt(Math.abs(br.mn))}`);
+      if (S.show.V) parts.push(`V ${fmt(br.v)}`);
+      if (S.show.w) parts.push(`w ${fmt(br.wMax)}`);
+    }
+    if (parts.length)
+      labels.push({ pri: 3, text: parts.join(' / '), size: 10, weight: 400, fill: '#444', tag, owner: 'b' + g.i, kind: 'F',
         // ให้อยู่ติดชื่อคานก่อน: คานนอน = ฝั่งตรงข้ามตำแหน่งเดียวกัน, คานตั้ง = บรรทัดใต้ชื่อ ; ไม่ว่างค่อยไปที่อื่น
         cands: () => {
           const c = idL.at, k = c ? sideA.concat(sideB).indexOf(c) : -1, n = ts.length;
@@ -157,13 +164,13 @@ function draw() {
     const SE = { x: x + zx + 3, y: y + zy + 12, anchor: 'start' }, SW = { x: x - zx - 3, y: y + zy + 12, anchor: 'end' };
     const tag = `data-t="col" data-i="${i}" style="cursor:pointer"`;
     labels.push({ pri: 0, text: c.id, size: 11, weight: 700, fill: '#1d2733', tag, cands: [NE, NW, SE, SW], must: true });
-    if ($('#optShowR').checked && res) {
+    if (S.show.R && res) {
       const cr = res.columns.find(q => q.col === c);
       if (cr) labels.push({ pri: 2, text: `${fmt(cr.R)} กก.`, size: 11, weight: 400, fill: cr.R < 0 ? '#c00' : '#0a5', tag, cands: [SE, SW, NE, NW], must: true });
     }
   });
   const lp = placeLabels(labels, obstacles);
-  o += lp.svg; S.hiddenM = lp.hiddenM;
+  o += lp.svg; S.hiddenF = lp.hiddenF;
   // ร่างระหว่างวาด
   if (S.draft && S.mouse) {
     const [mx, my] = W2S(S.mouse[0], S.mouse[1]);
@@ -173,7 +180,7 @@ function draw() {
   if (S.mouse && S.tool !== 'select') { const [mx, my] = W2S(S.mouse[0], S.mouse[1]); o += `<circle cx="${mx}" cy="${my}" r="5" fill="none" stroke="#e44"/>`; }
   svg.innerHTML = o;
   drawLegend();
-  const hm = $('#hintM'); if (hm) { hm.hidden = !S.hiddenM; hm.textContent = S.hiddenM ? `ซ่อนค่า M ${S.hiddenM} คานเพราะที่ไม่พอ (ซูมเข้าเพื่อดู)` : ''; }
+  const hm = $('#hintM'); if (hm) { hm.hidden = !S.hiddenF; hm.textContent = S.hiddenF ? `ซ่อนค่าแรง ${S.hiddenF} คานเพราะที่ไม่พอ (ซูมเข้าเพื่อดู)` : ''; }
 }
 /* ---------- จัดวางป้ายกันซ้อน ----------
  * แต่ละป้ายมีตำแหน่งให้เลือกหลายตำแหน่ง (cands) เรียงตามที่อยากได้
@@ -189,7 +196,7 @@ function textW(t, size, weight) {
 function placeLabels(labels, obstacles) {
   const placed = [];
   const ov = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
-  let svg = '', hiddenM = 0;
+  let svg = '', hiddenF = 0;
   labels.map((l, k) => Object.assign(l, { k })).sort((a, b) => a.pri - b.pri || a.k - b.k).forEach(l => {
     const w = textW(l.text, l.size, l.weight) + 2, pad = 1;
     let best = null, bestScore = Infinity;
@@ -202,11 +209,11 @@ function placeLabels(labels, obstacles) {
       if (score < bestScore - 1e-6) { bestScore = score; best = { c, box }; }
       if (score < 0.5) break;   // ว่างพอ ใช้ตำแหน่งนี้เลย
     }
-    if (bestScore >= 0.5 && !l.must) { if (l.kind === 'M') hiddenM++; return; }
+    if (bestScore >= 0.5 && !l.must) { if (l.kind === 'F') hiddenF++; return; }
     placed.push(best.box); l.at = best.c;
     svg += `<g ${l.tag}><text x="${best.c.x}" y="${best.c.y}" text-anchor="${best.c.anchor}" font-size="${l.size}" font-weight="${l.weight}" fill="${l.fill}" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(l.text)}</text></g>`;
   });
-  return { svg, hiddenM };
+  return { svg, hiddenF };
 }
 function drawLegend() {   // คำอธิบายสีคาน มุมบนขวาของผัง
   const el = $('#legend'); if (!el) return;
@@ -413,7 +420,8 @@ const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</
 <li>กด <b>+ คาน</b> คลิกจุดเริ่มและจุดจบ (คานเอียงจะถูกจัดให้ตรงแนวนอน/แนวตั้งอัตโนมัติ) คานยาวที่ต้องการแบ่งชื่อกลุ่ม ให้วาดเป็นหลายท่อนต่อกัน หรือใช้ปุ่ม “แบ่งคานตรงกลาง”</li>
 <li>กด <b>+ เสา</b> แล้วคลิกตำแหน่งเสา (จะ snap เข้าจุดกริด/ปลายคาน) ขนาดเสาแก้ได้ในแท็บ “รายการที่เลือก” เสาต้นถัดไปจะใช้ขนาดเดียวกับต้นล่าสุด</li>
 <li>ผังวาดคานกว้างตามขนาด b จริง และเสาตามขนาดจริง เลือก <b>สีคาน</b> ที่แถบเครื่องมือ: ตามกลุ่ม หรือตามขนาด b×h (ดูคำอธิบายสีที่มุมขวาบนของผัง)</li>
-<li>ป้ายชื่อและตัวเลขในผังจัดวางอัตโนมัติไม่ให้ซ้อนกัน ถ้าที่ไม่พอจะซ่อนค่า M บางคาน (มีแจ้งที่มุมซ้ายบน) ซูมเข้าเพื่อดู หรือดูครบในแท็บ “ผลลัพธ์”</li>
+<li>ปุ่ม <b>แสดงค่า</b> ที่แถบเครื่องมือเปิด/ปิดค่าบนผังทีละอย่าง: แรงเสา (กก.), M+ และ M− (กก.·ม.), V แรงเฉือนสูงสุด (กก.), w น้ำหนักแผ่สูงสุดบนคาน (กก./ม.) ปุ่ม “ซ่อนทั้งหมด” ปิดทุกค่า</li>
+<li>ป้ายชื่อและตัวเลขในผังจัดวางอัตโนมัติไม่ให้ซ้อนกัน ถ้าที่ไม่พอจะซ่อนค่าแรงบางคาน (มีแจ้งที่มุมซ้ายบน) ซูมเข้าเพื่อดู หรือดูครบในแท็บ “ผลลัพธ์”</li>
 <li>กด <b>+ พื้น</b> แล้วคลิกมุมสองมุม เลือกชนิดพื้นและทิศพาดที่แท็บ “รายการที่เลือก” <i>ทิศพาดคือทิศที่แผ่นสำเร็จรูปวางพาด</i></li>
 <li>ดูผลที่แท็บ “ผลลัพธ์” คลิกคานเพื่อดูแผนภาพ M, V</li></ol>
 <h3>หลักการคำนวณ</h3><ul>
@@ -507,7 +515,14 @@ function wire() {
   document.querySelectorAll('#tools button').forEach(b => b.onclick = () => setTool(b.dataset.tool));
   document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
   $('#btnUndo').onclick = undo; $('#btnDel').onclick = delSel; $('#btnFit').onclick = fit;
-  ['optShowR', 'optShowM'].forEach(id => $('#' + id).onchange = draw);
+  const showBtns = document.querySelectorAll('#show button[data-show]');
+  const syncShow = () => showBtns.forEach(b => b.classList.toggle('on', !!S.show[b.dataset.show]));
+  showBtns.forEach(b => b.onclick = () => {
+    S.show[b.dataset.show] = !S.show[b.dataset.show]; syncShow(); draw();
+    try { localStorage.setItem('planBeam.show', JSON.stringify(S.show)); } catch (x) {}
+  });
+  $('#showNone').onclick = () => { Object.keys(S.show).forEach(k => S.show[k] = false); syncShow(); draw(); try { localStorage.setItem('planBeam.show', JSON.stringify(S.show)); } catch (x) {} };
+  syncShow();
   $('#optColorBy').value = S.colorBy;
   $('#optColorBy').onchange = e => { S.colorBy = e.target.value; try { localStorage.setItem('planBeam.colorBy', S.colorBy); } catch (x) {} draw(); };
   $('#btnExample').onclick = async () => {
@@ -567,6 +582,7 @@ function init() {
   const ve = $('#appVer'); ve.textContent = 'v' + VER.version; ve.title = 'อัปเดตล่าสุด ' + VER.date;
   document.title += ' (v' + VER.version + ')';
   try { if (localStorage.getItem('planBeam.colorBy') === 'size') S.colorBy = 'size'; } catch (e) {}
+  try { const t = JSON.parse(localStorage.getItem('planBeam.show') || 'null'); if (t) Object.keys(SHOW_DEF).forEach(k => { if (typeof t[k] === 'boolean') S.show[k] = t[k]; }); } catch (e) {}
   wire(); setTab('general'); update(); fit();
   window.__S = S; window.__update = update;
 }
