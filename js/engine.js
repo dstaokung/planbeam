@@ -6,16 +6,98 @@
 (function (root) {
   'use strict';
   const EPS = 1e-3;                 // ความคลาดเคลื่อนเรขาคณิต 1 มม.
-  const E_CONC = 2.4e9;             // kg/m2 (ค่าสัมพัทธ์ ไม่มีผลต่อแรงเมื่อใช้หน้าตัดเท่ากัน)
+  const EI_CONST = 1;               // คานต่อเนื่องถือว่า EI คงที่ทุกช่วง (เหมือนการคิดมือ) ขนาดคานมีผลแค่น้ำหนักตัวคาน
   const near = (a, b, t = EPS) => Math.abs(a - b) <= t;
+
+  /* รุ่นของโครงสร้างข้อมูลในไฟล์ .json (ไม่ใช่เวอร์ชันโปรแกรม)
+   * schema 1: ชั้นเดียว { meta, level, grid, loads, beams, columns, slabs } ; loads.DL = DL พื้น (กก./ตร.ม.)
+   * schema 2: DL พื้นคิดจากความหนา: loads.slabT (ม.) × concrete + loads.finish (วัสดุปูผิว/ฝ้า กก./ตร.ม.)
+   *           พื้นแต่ละแผ่นกำหนด t, finish เองได้ (DL ของแผ่นยังกำหนดตรง ๆ ได้ สำหรับพื้นพิเศษ)
+   * (อนาคต: หลายชั้น จะแปลงไฟล์รุ่นก่อนให้อัตโนมัติใน normalizeModel) */
+  const SCHEMA = 2;
+  const DEFAULT_LOADS = { slabT: 0.10, finish: 0, LL: 200, wallWeight: 110, wallHeight: 3, concrete: 2400 };
+  /* DL ของพื้นแผ่นหนึ่ง: DL กำหนดเอง > ความหนา × คอนกรีต + วัสดุปูผิว */
+  function slabDL(s, loads) {
+    const has = v => v != null && v !== '';
+    const t = has(s.t) ? +s.t : loads.slabT, fin = has(s.finish) ? +s.finish : loads.finish;
+    if (has(s.DL)) return { DL: +s.DL, t, finish: fin, custom: true };
+    if (!has(t) && has(loads.DL)) return { DL: +loads.DL, t: NaN, finish: 0, custom: false };   // ข้อมูลรุ่นเก่าที่ยังไม่แปลง
+    return { DL: t * loads.concrete + (+fin || 0), t, finish: +fin || 0, custom: false };
+  }
 
   function defaultModel() {
     return {
-      meta: { name: 'โครงการใหม่' },
+      meta: { name: 'โครงการใหม่', schema: SCHEMA },
+      level: { name: 'ชั้น 1', z: 0 },
       grid: { x: [], y: [] },
-      loads: { DL: 240, LL: 200, wallWeight: 110, wallHeight: 3, concrete: 2400 },
+      loads: Object.assign({}, DEFAULT_LOADS),
       beams: [], columns: [], slabs: []
     };
+  }
+
+  /* ตรวจ/แปลงข้อมูลที่อ่านจากไฟล์หรือ localStorage ให้อยู่ในรูปที่โปรแกรมใช้ได้
+   * คืน { model, notes } ; notes = รายการที่แก้/ตัดทิ้ง ; โยน Error ถ้าไม่ใช่ไฟล์ของโปรแกรมนี้ */
+  function normalizeModel(src) {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) throw new Error('ไม่ใช่ข้อมูลโครงการ PlanBeam');
+    if (!Array.isArray(src.beams) && !Array.isArray(src.columns) && !Array.isArray(src.slabs)) throw new Error('ไม่พบรายการคาน/เสา/พื้นในไฟล์');
+    const notes = [];
+    const num = v => (v === '' || v == null || typeof v === 'boolean') ? NaN : +v;
+    const fin = v => Number.isFinite(num(v));
+    const pos = v => fin(v) && num(v) > 0;
+    const str = (v, d) => (v == null || v === '') ? d : String(v);
+    const meta = Object.assign({}, src.meta && typeof src.meta === 'object' ? src.meta : {});
+    const schema = fin(meta.schema) ? num(meta.schema) : 1;   // ไฟล์รุ่นแรกไม่มี schema = 1
+    if (schema > SCHEMA) notes.push(`ไฟล์นี้บันทึกจากโปรแกรมรุ่นใหม่กว่า (schema ${schema}) ข้อมูลบางส่วนอาจไม่ถูกอ่าน`);
+    meta.name = str(meta.name, 'โครงการ'); meta.schema = SCHEMA;
+    const lv = src.level && typeof src.level === 'object' ? src.level : {};
+    const level = { name: str(lv.name, 'ชั้น 1'), z: fin(lv.z) ? num(lv.z) : 0 };
+    const g = src.grid && typeof src.grid === 'object' ? src.grid : {};
+    const gridAxis = (arr, ax) => (Array.isArray(arr) ? arr : []).filter(a => {
+      if (a && fin(a.v)) return true; notes.push(`ตัดแนวกริด ${ax} ที่ไม่มีระยะ`); return false;
+    }).map(a => ({ n: str(a.n, '?'), v: num(a.v) }));
+    const grid = { x: gridAxis(g.x, 'x'), y: gridAxis(g.y, 'y') };
+    const loads = Object.assign({}, DEFAULT_LOADS);
+    const sl = Object.assign({}, src.loads && typeof src.loads === 'object' ? src.loads : {});
+    // schema 1 -> 2: DL พื้นเดิม -> ความหนา + วัสดุปูผิว (ให้ได้ DL เท่าเดิม)
+    if (sl.slabT == null && sl.DL != null && fin(sl.DL) && num(sl.DL) >= 0) {
+      const gc = fin(sl.concrete) && num(sl.concrete) > 0 ? num(sl.concrete) : DEFAULT_LOADS.concrete, dl = num(sl.DL), t0 = DEFAULT_LOADS.slabT;
+      if (dl >= t0 * gc) { sl.slabT = t0; sl.finish = Math.round((dl - t0 * gc) * 100) / 100; }
+      else { sl.slabT = dl / gc; sl.finish = 0; }
+      if (Math.abs(dl - t0 * gc) > 1e-9)
+        notes.push(`DL พื้นเดิม ${dl} กก./ตร.ม. แปลงเป็น ความหนา ${+(sl.slabT * 100).toFixed(1)} ซม. + วัสดุปูผิว ${sl.finish} กก./ตร.ม. (DL เท่าเดิม) ควรตรวจความหนาพื้นจริง`);
+    }
+    delete sl.DL;
+    Object.keys(DEFAULT_LOADS).forEach(k => {
+      if (sl[k] == null) return;
+      if (fin(sl[k]) && (k === 'slabT' ? num(sl[k]) > 0 : num(sl[k]) >= 0)) loads[k] = num(sl[k]);
+      else notes.push(`น้ำหนักบรรทุก ${k} = "${sl[k]}" ไม่ถูกต้อง ใช้ค่าตั้งต้น ${DEFAULT_LOADS[k]}`);
+    });
+    const beams = [], columns = [], slabs = [];
+    (Array.isArray(src.beams) ? src.beams : []).forEach((b, i) => {
+      if (!b || !['x1', 'y1', 'x2', 'y2'].every(k => fin(b[k]))) { notes.push(`ตัดคานลำดับที่ ${i + 1} (${b && b.id || 'ไม่มีรหัส'}): พิกัดไม่ครบ`); return; }
+      const o = Object.assign({}, b, { id: str(b.id, 'B' + (i + 1)), group: str(b.group, '-'), x1: num(b.x1), y1: num(b.y1), x2: num(b.x2), y2: num(b.y2) });
+      ['b', 'h'].forEach(k => { if (o[k] == null) return; if (pos(o[k])) o[k] = num(o[k]); else { notes.push(`คาน ${o.id}: ${k} = "${o[k]}" ไม่ถูกต้อง ใช้ค่าตั้งต้น`); delete o[k]; } });
+      if (o.extraUDL != null) { if (fin(o.extraUDL)) o.extraUDL = num(o.extraUDL); else { notes.push(`คาน ${o.id}: น้ำหนักเพิ่มไม่ถูกต้อง ใช้ 0`); delete o.extraUDL; } }
+      beams.push(o);
+    });
+    (Array.isArray(src.columns) ? src.columns : []).forEach((c, i) => {
+      if (!c || !fin(c.x) || !fin(c.y)) { notes.push(`ตัดเสาลำดับที่ ${i + 1} (${c && c.id || 'ไม่มีรหัส'}): พิกัดไม่ครบ`); return; }
+      const o = Object.assign({}, c, { id: str(c.id, 'C' + (i + 1)), x: num(c.x), y: num(c.y) });
+      ['cx', 'cy'].forEach(k => { if (o[k] == null) return; if (pos(o[k])) o[k] = num(o[k]); else { notes.push(`เสา ${o.id}: ขนาด ${k} = "${o[k]}" ไม่ถูกต้อง ใช้ค่าตั้งต้น`); delete o[k]; } });
+      columns.push(o);
+    });
+    (Array.isArray(src.slabs) ? src.slabs : []).forEach((s, i) => {
+      const nm = s && (s.name || s.id) || 'พื้นลำดับที่ ' + (i + 1);
+      if (!s || !['x1', 'y1', 'x2', 'y2'].every(k => fin(s[k]))) { notes.push(`ตัดพื้น ${nm}: พิกัดไม่ครบ`); return; }
+      const o = Object.assign({}, s, { name: str(s.name, str(s.id, 'G' + (i + 1))), x1: num(s.x1), y1: num(s.y1), x2: num(s.x2), y2: num(s.y2) });
+      o.type = o.type === 'precast' ? 'precast' : 'cast';
+      if (o.type === 'precast') o.dir = o.dir === 'Y' ? 'Y' : 'X';
+      if (o.span === '' || o.span == null) delete o.span; else { if (pos(o.span)) o.span = num(o.span); else { notes.push(`พื้น ${o.name}: ช่วงพาดไม่ถูกต้อง ใช้อัตโนมัติ`); delete o.span; } }
+      if (o.t === '' || o.t == null) delete o.t; else if (pos(o.t)) o.t = num(o.t); else { notes.push(`พื้น ${o.name}: ความหนาไม่ถูกต้อง ใช้ค่าทั่วไป`); delete o.t; }
+      ['DL', 'LL', 'finish'].forEach(k => { if (o[k] == null || o[k] === '') { delete o[k]; return; } if (fin(o[k]) && num(o[k]) >= 0) o[k] = num(o[k]); else { notes.push(`พื้น ${o.name}: ${k} ไม่ถูกต้อง ใช้ค่าทั่วไป`); delete o[k]; } });
+      slabs.push(o);
+    });
+    return { model: { meta, level, grid, loads, beams, columns, slabs }, notes };
   }
 
   /* ---------- ตัวช่วยเชิงเส้น ---------- */
@@ -112,7 +194,8 @@
     const x1 = Math.min(s.x1, s.x2), x2 = Math.max(s.x1, s.x2);
     const y1 = Math.min(s.y1, s.y2), y2 = Math.max(s.y1, s.y2);
     const lx = x2 - x1, ly = y2 - y1;
-    const w = (s.DL != null && s.DL !== '' ? +s.DL : loads.DL) + (s.LL != null && s.LL !== '' ? +s.LL : loads.LL);
+    const d = slabDL(s, loads), LLs = s.LL != null && s.LL !== '' ? +s.LL : loads.LL;
+    const w = d.DL + LLs;
     const V = (c, a, b, q) => ({ o: 'V', c, a, b, q });   // ขอบแนวตั้ง x=c ช่วง y=a..b
     const H = (c, a, b, q) => ({ o: 'H', c, a, b, q });
     let edges = [], kind = '';
@@ -136,13 +219,21 @@
         else edges = [V(x1, y1, y2, cs * w), V(x2, y1, y2, cs * w), H(y1, x1, x2, cl * w), H(y2, x1, x2, cl * w)];
       }
     }
-    return { edges, kind, w, lx, ly };
+    return { edges, kind, w, lx, ly, DL: d.DL, LL: LLs, t: d.t, finish: d.finish, customDL: d.custom };
   }
 
   /* ---------- วิเคราะห์ทั้งแบบ ---------- */
   function analyze(model) {
     const warnings = [];
-    const L = Object.assign({ DL: 240, LL: 200, wallWeight: 110, wallHeight: 3, concrete: 2400 }, model.loads || {});
+    const L = Object.assign({}, DEFAULT_LOADS, model.loads || {});
+    if (model.loads && model.loads.slabT == null && model.loads.DL != null) L.slabT = null;   // ข้อมูลรุ่นเก่า (ยังไม่ผ่าน normalize): ใช้ DL เดิม
+    // 0) รหัสซ้ำ
+    const dupCheck = (arr, key, label) => {
+      const seen = new Map();
+      (arr || []).forEach(o => { const k = String(o[key] ?? ''); seen.set(k, (seen.get(k) || 0) + 1); });
+      seen.forEach((n, k) => { if (n > 1) warnings.push(`${label}รหัส "${k}" ซ้ำกัน ${n} รายการ (ควรตั้งรหัสไม่ให้ซ้ำ)`); });
+    };
+    dupCheck(model.beams, 'id', 'คาน'); dupCheck(model.columns, 'id', 'เสา'); dupCheck(model.slabs, 'name', 'พื้น');
     // 1) คาน
     const beams = [];
     (model.beams || []).forEach((b, i) => {
@@ -153,9 +244,10 @@
       const s0 = dir === 'H' ? Math.min(b.x1, b.x2) : Math.min(b.y1, b.y2);
       const s1 = dir === 'H' ? Math.max(b.x1, b.x2) : Math.max(b.y1, b.y2);
       if (s1 - s0 < EPS) { warnings.push(`คาน ${b.id}: ยาวเป็นศูนย์ (ข้าม)`); return; }
-      const bw = b.b || 0.2, bh = b.h || 0.4;
+      let bw = +b.b || 0.2, bh = +b.h || 0.4;
+      if (bw <= 0 || bh <= 0) { warnings.push(`คาน ${b.id}: ขนาดหน้าตัดไม่ถูกต้อง ใช้ 0.20×0.40 ม.`); bw = 0.2; bh = 0.4; }
       const wSelf = bw * bh * L.concrete, wWall = b.wall === false ? 0 : L.wallWeight * L.wallHeight;
-      beams.push({ src: b, id: b.id, group: b.group || '-', dir, c, s0, s1, bw, bh, EI: E_CONC * bw * bh ** 3 / 12,
+      beams.push({ src: b, id: b.id, group: b.group || '-', dir, c, s0, s1, bw, bh, EI: EI_CONST,
         wSelf, wWall, wExtra: +b.extraUDL || 0, w: wSelf + wWall + (+b.extraUDL || 0) });
     });
     // 2) แนวคานต่อเนื่อง (รวมคานแนวเดียวกันที่ต่อชนกัน)
@@ -233,7 +325,7 @@
     };
     lines.forEach(l => visit(l, []));
     // 6) แก้ทีละแนว
-    const colRes = {}; (model.columns || []).forEach(c => { colRes[c.id] = { col: c, R: 0, parts: [] }; });
+    const colRes = new Map(); (model.columns || []).forEach(c => { colRes.set(c, { col: c, R: 0, parts: [] }); });   // แยกตามตัวเสา ไม่ใช่รหัส (กันรหัสซ้ำทับกัน)
     order.forEach(ln => {
       const sup = [];   // {s, type, col|carrier}
       ln.cols.forEach(c => sup.push({ s: c.s, type: 'col', col: c.col }));
@@ -267,7 +359,7 @@
       ln.reactions = sup.map(x => ({ s: x.s, R: sol.reactions[idxOf(x.s)], type: x.type, col: x.col, carrier: x.carrier }));
       ln.reactions.forEach(r => {
         if (r.type === 'col') {
-          const cr = colRes[r.col.id]; cr.R += r.R; cr.parts.push({ line: ln.name, R: r.R });
+          const cr = colRes.get(r.col); cr.R += r.R; cr.parts.push({ line: ln.name, R: r.R });
         } else {
           if (r.R < -1) warnings.push(`แนว ${ln.name}: เกิดแรงยกขึ้น ${r.R.toFixed(0)} กก. ที่จุดรองรับบนคาน`);
           r.carrier.points.push({ s: r.carrier ? ln.carried.find(c => near(c.s, r.s)).sc : 0, P: r.R, from: ln.name });
@@ -294,13 +386,40 @@
       g.members.push(r.id);
       if (!isNaN(r.mp)) { g.mp = Math.max(g.mp, r.mp); g.mn = Math.min(g.mn, r.mn); g.v = Math.max(g.v, r.v); g.wMax = Math.max(g.wMax, r.wMax); }
     });
-    const colList = Object.values(colRes);
+    const colList = [...colRes.values()];
     const totalReact = colList.reduce((s, c) => s + c.R, 0);
     // ตรวจสมดุล: เสา + (คานที่ไม่ได้ลงเสา) ; ถ้ามีแนวที่คำนวณไม่ได้ ข้าม
     const unsolved = lines.some(l => l.error);
     if (!unsolved && Math.abs(totalReact - totalExternal) > 0.5)
       warnings.push(`สมดุลแรงคลาดเคลื่อน: น้ำหนักทั้งหมด ${totalExternal.toFixed(0)} กก. แต่แรงที่เสา ${totalReact.toFixed(0)} กก.`);
     return { lines, beams: beamRes, groups, columns: colList, slabs: slabInfo, warnings, totalExternal, totalReact, loads: L, order };
+  }
+
+  /* จุดที่ควรแบ่งคาน: เสาที่อยู่บนคาน และคานแนวตั้งฉากที่ตัดผ่าน/มาชน (ไม่นับที่ปลายคานเอง)
+   * คืนตำแหน่งตามแนวคาน (x ของคานนอน, y ของคานตั้ง) เรียงจากน้อยไปมาก ; skip = index คานที่ไม่ต้องดู */
+  function splitPoints(model, b, skip) {
+    const horiz = near(b.y1, b.y2), c = horiz ? b.y1 : b.x1;
+    const s0 = horiz ? Math.min(b.x1, b.x2) : Math.min(b.y1, b.y2), s1 = horiz ? Math.max(b.x1, b.x2) : Math.max(b.y1, b.y2);
+    const inner = v => v > s0 + 0.01 && v < s1 - 0.01, pts = [];
+    (model.columns || []).forEach(col => { const cc = horiz ? col.y : col.x, ss = horiz ? col.x : col.y; if (near(cc, c) && inner(ss)) pts.push(ss); });
+    (model.beams || []).forEach((o, i) => {
+      if (i === skip || o === b) return;
+      const oh = near(o.y1, o.y2); if (oh === horiz) return;            // สนใจเฉพาะคานตั้งฉาก
+      const oc = oh ? o.y1 : o.x1, a0 = oh ? Math.min(o.x1, o.x2) : Math.min(o.y1, o.y2), a1 = oh ? Math.max(o.x1, o.x2) : Math.max(o.y1, o.y2);
+      if (inner(oc) && c >= a0 - EPS && c <= a1 + EPS) pts.push(oc);
+    });
+    pts.sort((p, q) => p - q);
+    return pts.filter((v, i) => i === 0 || v - pts[i - 1] > EPS);
+  }
+  /* ส่วนของช่วง [s0,s1] บนแนวคาน (horiz, c) ที่ยังไม่มีคานแนวเดียวกันทับอยู่ */
+  function uncovered(model, horiz, c, s0, s1, skip) {
+    let segs = [[s0, s1]];
+    (model.beams || []).forEach((o, i) => {
+      if (i === skip || near(o.y1, o.y2) !== horiz || !near(horiz ? o.y1 : o.x1, c)) return;
+      const a = horiz ? Math.min(o.x1, o.x2) : Math.min(o.y1, o.y2), z = horiz ? Math.max(o.x1, o.x2) : Math.max(o.y1, o.y2);
+      segs = segs.flatMap(([p, q]) => (z <= p + EPS || a >= q - EPS) ? [[p, q]] : [[p, Math.max(p, a)], [Math.min(q, z), q]].filter(([u, v]) => v - u > 0.01));
+    });
+    return segs;
   }
 
   /* ค่าสำหรับวาดแผนภาพของแนวคาน */
@@ -317,6 +436,6 @@
     return pts;
   }
 
-  const api = { analyze, diagram, defaultModel, slabEdges, solveBeam, near, EPS };
+  const api = { analyze, diagram, defaultModel, normalizeModel, slabEdges, slabDL, splitPoints, uncovered, solveBeam, near, EPS, SCHEMA };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BeamEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

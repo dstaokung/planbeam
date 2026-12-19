@@ -1,0 +1,176 @@
+// ทดสอบตัวคำนวณกับกรณีที่รู้คำตอบแน่นอน (สูตรมาตรฐาน)
+const E = require('../js/engine.js');
+
+let fail = 0, pass = 0;
+function eq(name, got, exp, tol = 1) {
+  if (Math.abs(got - exp) <= tol) pass++;
+  else { fail++; console.log(`FAIL ${name}: ได้ ${got} คาดว่า ${exp}`); }
+}
+function ok(name, cond) { if (cond) pass++; else { fail++; console.log(`FAIL ${name}`); } }
+
+// โมเดลว่าง: ไม่คิดน้ำหนักตัวคาน/ผนัง เพื่อให้ใส่น้ำหนักเองได้ตรง ๆ
+function model(o) {
+  return Object.assign({ meta: { name: 't' }, grid: { x: [], y: [] },
+    loads: { DL: 0, LL: 0, wallWeight: 0, wallHeight: 0, concrete: 0 }, beams: [], columns: [], slabs: [] }, o);
+}
+const beam = (id, x1, y1, x2, y2, w = 0, extra = {}) => Object.assign({ id, group: id, x1, y1, x2, y2, extraUDL: w, wall: false }, extra);
+const col = (id, x, y) => ({ id, x, y });
+const R = (r, id) => r.columns.find(c => c.col.id === id).R;
+const G = (r, name) => r.groups[name];
+
+// 1) คานช่วงเดียว L=4 w=1000: R = wL/2, M+ = wL²/8, V = wL/2
+{
+  const r = E.analyze(model({ beams: [beam('B1', 0, 0, 4, 0, 1000)], columns: [col('C1', 0, 0), col('C2', 4, 0)] }));
+  eq('ช่วงเดียว R1', R(r, 'C1'), 2000); eq('ช่วงเดียว R2', R(r, 'C2'), 2000);
+  eq('ช่วงเดียว M+', G(r, 'B1').mp, 2000); eq('ช่วงเดียว M-', G(r, 'B1').mn, 0); eq('ช่วงเดียว V', G(r, 'B1').v, 2000);
+  ok('ช่วงเดียว ไม่มีคำเตือน', r.warnings.length === 0);
+}
+
+// 2) คานต่อเนื่องสองช่วงเท่ากัน L=4: R ปลาย 0.375wL, R กลาง 1.25wL, M- = wL²/8, M+ = 9wL²/128
+{
+  const r = E.analyze(model({ beams: [beam('B1', 0, 0, 4, 0, 1000), beam('B2', 4, 0, 8, 0, 1000)],
+    columns: [col('C1', 0, 0), col('C2', 4, 0), col('C3', 8, 0)] }));
+  eq('สองช่วง R ปลาย', R(r, 'C1'), 1500); eq('สองช่วง R กลาง', R(r, 'C2'), 5000);
+  eq('สองช่วง M-', G(r, 'B1').mn, -2000); eq('สองช่วง M+', G(r, 'B1').mp, 1125, 2); eq('สองช่วง V', G(r, 'B1').v, 2500);
+}
+
+// 3) คานยื่น 1 ม. ต่อจากช่วง 4 ม.: M- ที่หัวเสา = w·a²/2
+{
+  const r = E.analyze(model({ beams: [beam('B1', 0, 0, 4, 0, 1000), beam('K1', 4, 0, 5, 0, 1000)],
+    columns: [col('C1', 0, 0), col('C2', 4, 0)] }));
+  eq('คานยื่น M-', G(r, 'K1').mn, -500); eq('คานยื่น รวมแรง', R(r, 'C1') + R(r, 'C2'), 5000);
+  eq('คานยื่น R2', R(r, 'C2'), 5000 * 2.5 / 4);
+}
+
+// 4) คานวางบนคาน: คานรอง x=2 ช่วง 4 ม. วางกลางคานหลักสองตัว -> แรงจุด P=2000 กลางคานหลัก
+{
+  const r = E.analyze(model({
+    beams: [beam('H1', 0, 0, 4, 0), beam('H2', 0, 4, 4, 4), beam('S1', 2, 0, 2, 4, 1000)],
+    columns: [col('A1', 0, 0), col('A2', 4, 0), col('B1', 0, 4), col('B2', 4, 4)] }));
+  ['A1', 'A2', 'B1', 'B2'].forEach(c => eq('คานบนคาน R ' + c, R(r, c), 1000));
+  eq('คานบนคาน M คานหลัก = PL/4', G(r, 'H1').mp, 2000); eq('คานบนคาน M คานรอง', G(r, 'S1').mp, 2000);
+  ok('คานบนคาน ไม่มีคำเตือน', r.warnings.length === 0);
+}
+
+// 5) พื้นสำเร็จรูปพาด X 4×4 w=100: คานแนวตั้งรับ w·L/2 = 200 กก./ม.
+{
+  const e = E.slabEdges({ type: 'precast', dir: 'X', x1: 0, y1: 0, x2: 4, y2: 4 }, { DL: 100, LL: 0 });
+  ok('สำเร็จรูป มี 2 ขอบแนวตั้ง', e.edges.length === 2 && e.edges.every(x => x.o === 'V'));
+  eq('สำเร็จรูป q', e.edges[0].q, 200, 1e-9);
+}
+
+// 6) พื้นหล่อในที่สองทาง 4×4 w=300: m=1 ทุกขอบ = w·lx/3 = 400
+{
+  const e = E.slabEdges({ type: 'cast', x1: 0, y1: 0, x2: 4, y2: 4 }, { DL: 200, LL: 100 });
+  ok('สองทาง มี 4 ขอบ', e.edges.length === 4);
+  e.edges.forEach((x, i) => eq('สองทาง q' + i, x.q, 400, 1e-9));
+}
+
+// 7) พื้นหล่อในที่ 2×5 (ly/lx ≥ 2) = ทางเดียวพาดด้านสั้น ลงคานแนวยาว
+{
+  const e = E.slabEdges({ type: 'cast', x1: 0, y1: 0, x2: 2, y2: 5 }, { DL: 100, LL: 0 });
+  ok('ทางเดียว ลงคานแนวตั้ง 2 ขอบ', e.edges.length === 2 && e.edges.every(x => x.o === 'V'));
+  eq('ทางเดียว q', e.edges[0].q, 100, 1e-9);
+}
+
+// 8) พื้นทั้งแผ่นบนคานสี่ด้าน: แรงเสารวม = น้ำหนักพื้นทั้งหมด
+{
+  const r = E.analyze(model({ loads: { DL: 300, LL: 200, wallWeight: 0, wallHeight: 0, concrete: 0 },
+    beams: [beam('H1', 0, 0, 4, 0), beam('H2', 0, 4, 4, 4), beam('V1', 0, 0, 0, 4), beam('V2', 4, 0, 4, 4)],
+    columns: [col('A1', 0, 0), col('A2', 4, 0), col('B1', 0, 4), col('B2', 4, 4)],
+    slabs: [{ name: 'S1', type: 'cast', x1: 0, y1: 0, x2: 4, y2: 4 }] }));
+  // วิธีเดียวกับการคิดมือ: ใช้ w·lx/3 คิดทั้ง M และแรงลงเสา -> แรงรวม = 4 ขอบ × (w·lx/3) × lx = 10,667 (มากกว่าน้ำหนักจริง 8,000 โดยตั้งใจ)
+  eq('พื้นสี่ด้าน แรงรวม (เทียบเท่า M)', r.totalReact, 4 * (500 * 4 / 3) * 4);
+  eq('พื้นสี่ด้าน R มุม', R(r, 'A1'), 500 * 4 / 3 * 4 / 2 * 2);
+  ok('พื้นสี่ด้าน ไม่มีคำเตือน', r.warnings.length === 0);
+}
+
+// 9) ไม่เสถียร: เสาต้นเดียว -> ต้องมีคำเตือน
+{
+  const r = E.analyze(model({ beams: [beam('B1', 0, 0, 4, 0, 1000)], columns: [col('C1', 0, 0)] }));
+  ok('เสาต้นเดียว มีคำเตือนไม่เสถียร', r.warnings.some(w => w.includes('ไม่เสถียร')));
+}
+
+// 10) น้ำหนักตัวคาน + ผนังจากค่าทั่วไป: 0.2×0.4×2400 + 100×3 = 492 กก./ม.
+{
+  const r = E.analyze(model({ loads: { DL: 0, LL: 0, wallWeight: 100, wallHeight: 3, concrete: 2400 },
+    beams: [{ id: 'B1', group: 'B1', x1: 0, y1: 0, x2: 4, y2: 0, b: 0.2, h: 0.4 }], columns: [col('C1', 0, 0), col('C2', 4, 0)] }));
+  eq('น้ำหนักตัวคาน+ผนัง', r.beams[0].w, 492, 1e-9); eq('น้ำหนักตัวคาน+ผนัง R', R(r, 'C1'), 984);
+}
+
+// 11) เสารหัสซ้ำ: ต้องเตือน และแรงต้องไม่ทับกัน (แต่ละต้นยังได้แรงของตัวเอง)
+{
+  const r = E.analyze(model({ beams: [beam('B1', 0, 0, 4, 0, 1000)], columns: [col('C1', 0, 0), col('C1', 4, 0)] }));
+  ok('รหัสซ้ำ มีคำเตือน', r.warnings.some(w => w.includes('ซ้ำ')));
+  ok('รหัสซ้ำ แรงแยกกัน', r.columns.length === 2 && r.columns.every(c => Math.abs(c.R - 2000) < 1));
+}
+
+// 12) normalizeModel: ไฟล์รุ่นแรก (ไม่มี schema/level/grid) และข้อมูลเสีย
+{
+  const { model: m, notes } = E.normalizeModel({ meta: { name: 'old' }, loads: { DL: '300', LL: 'abc' },
+    beams: [{ id: 'B1', x1: 0, y1: 0, x2: '4', y2: 0, b: 0, h: -1 }, { id: 'B2', x1: 0, y1: 0 }],
+    columns: [{ id: 'C1', x: 0, y: 0 }, { x: 'x', y: 1 }], slabs: [{ name: 'S1', type: 'precast', x1: 0, y1: 0, x2: 4, y2: 3, span: '', DL: '' }] });
+  ok('normalize schema', m.meta.schema === E.SCHEMA); ok('normalize level', m.level && m.level.z === 0);
+  ok('normalize grid', Array.isArray(m.grid.x) && Array.isArray(m.grid.y));
+  ok('normalize loads (DL 300 -> 10 ซม. + ผิว 60)', m.loads.slabT === 0.1 && m.loads.finish === 60 && !('DL' in m.loads) && m.loads.LL === 200 && m.loads.concrete === 2400);
+  ok('normalize คานพิกัดไม่ครบถูกตัด', m.beams.length === 1 && m.beams[0].x2 === 4);
+  ok('normalize b,h เสียถูกลบ', m.beams[0].b === undefined && m.beams[0].h === undefined);
+  ok('normalize เสาเสียถูกตัด', m.columns.length === 1);
+  const c2 = E.normalizeModel({ columns: [{ id: 'C1', x: 0, y: 0, cx: '0.25', cy: 0 }] }).model.columns[0];
+  ok('normalize ขนาดเสา', c2.cx === 0.25 && c2.cy === undefined);
+  ok('normalize พื้น dir/ค่าว่าง', m.slabs[0].dir === 'X' && !('span' in m.slabs[0]) && !('DL' in m.slabs[0]));
+  ok('normalize มีหมายเหตุ', notes.length >= 4);
+  let threw = false; try { E.normalizeModel({ foo: 1 }); } catch (e) { threw = true; } ok('normalize ไม่ใช่ไฟล์ -> error', threw);
+  threw = false; try { E.normalizeModel([1, 2]); } catch (e) { threw = true; } ok('normalize array -> error', threw);
+  // ตัวอย่างผ่าน normalize แล้วผลเท่าเดิม
+  const ex = require('../examples/ground-floor.json');
+  const a = E.analyze(ex), b = E.analyze(E.normalizeModel(ex).model);
+  ok('normalize ตัวอย่าง ไม่มีหมายเหตุ', E.normalizeModel(ex).notes.length === 0);
+  eq('normalize ตัวอย่าง แรงรวมเท่าเดิม', b.totalReact, a.totalReact, 1e-6);
+}
+
+// 13) ขนาดคานติดลบที่หลุดเข้ามา -> เตือนและใช้ค่าตั้งต้น
+{
+  const r = E.analyze(model({ beams: [beam('B1', 0, 0, 4, 0, 1000, { b: -0.2, h: 0.4 })], columns: [col('C1', 0, 0), col('C2', 4, 0)] }));
+  ok('ขนาดคานติดลบ เตือน', r.warnings.some(w => w.includes('หน้าตัด')));
+}
+
+// 14) EI คงที่: คานสองช่วงขนาดต่างกัน (ไม่คิดน้ำหนักตัวคาน) ต้องได้ผลเหมือนขนาดเท่ากัน
+{
+  const r = E.analyze(model({ beams: [beam('B1', 0, 0, 4, 0, 1000, { b: 0.2, h: 0.4 }), beam('B2', 4, 0, 8, 0, 1000, { b: 0.2, h: 0.8 })],
+    columns: [col('C1', 0, 0), col('C2', 4, 0), col('C3', 8, 0)] }));
+  eq('EI คงที่ M-', G(r, 'B1').mn, -2000); eq('EI คงที่ R กลาง', R(r, 'C2'), 5000);
+}
+
+// 15) DL พื้นจากความหนา
+{
+  const L = { slabT: 0.10, finish: 50, concrete: 2400, LL: 200 };
+  eq('DL ค่าทั่วไป = 0.10×2400+50', E.slabDL({}, L).DL, 290, 1e-9);
+  eq('DL พื้นหนา 12 ซม.', E.slabDL({ t: 0.12 }, L).DL, 0.12 * 2400 + 50, 1e-9);
+  eq('DL พื้นหนา 12 ซม. ผิว 100', E.slabDL({ t: 0.12, finish: 100 }, L).DL, 388, 1e-9);
+  const c = E.slabDL({ t: 0.12, DL: 350 }, L); ok('DL กำหนดเองชนะความหนา', c.DL === 350 && c.custom);
+  const e = E.slabEdges({ type: 'precast', dir: 'X', t: 0.15, x1: 0, y1: 0, x2: 4, y2: 4 }, L);
+  eq('slabEdges ใช้ความหนา: q = (0.15×2400+50+200)×4/2', e.edges[0].q, (360 + 50 + 200) * 2, 1e-9);
+  // แปลงไฟล์เก่า: DL ต่ำกว่า 240 -> ความหนาน้อยลง DL เท่าเดิมพอดี
+  const m2 = E.normalizeModel({ loads: { DL: 200 }, slabs: [] }).model;
+  eq('แปลง DL 200 เท่าเดิม', m2.loads.slabT * m2.loads.concrete + m2.loads.finish, 200, 1e-9);
+  // โมเดลเก่าที่ไม่ผ่าน normalize ยังใช้ DL เดิม
+  const old = { loads: { DL: 300, LL: 200, wallWeight: 0, wallHeight: 0, concrete: 2400 },
+    beams: [beam('H1', 0, 0, 4, 0), beam('H2', 0, 4, 4, 4)], columns: [col('A1', 0, 0), col('A2', 4, 0), col('B1', 0, 4), col('B2', 4, 4)],
+    slabs: [{ name: 'S1', type: 'precast', dir: 'Y', x1: 0, y1: 0, x2: 4, y2: 4 }] };
+  eq('โมเดลเก่า DL 300 ไม่ normalize', E.analyze(old).totalReact, 500 * 16 + 2 * 4 * 192, 1e-6);
+  eq('โมเดลเก่า DL 300 หลัง normalize', E.analyze(E.normalizeModel(old).model).totalReact, 500 * 16 + 2 * 4 * 192, 1e-6);
+}
+
+// 16) จุดแบ่งคาน / ช่วงที่ยังไม่มีคาน
+{
+  const m = require('../examples/ground-floor.json');
+  ok('splitPoints แนว y=3.05', JSON.stringify(E.splitPoints(m, { x1: 0, y1: 3.05, x2: 8.8, y2: 3.05 })) === '[1.65,2.65,5]');
+  ok('splitPoints แนว x=5', JSON.stringify(E.splitPoints(m, { x1: 5, y1: 0, x2: 5, y2: 10.85 })) === '[3.05,4.35,5.55,9.55]');
+  ok('splitPoints ไม่นับปลายคาน', E.splitPoints(m, { x1: 5, y1: 3.05, x2: 8.8, y2: 3.05 }).length === 0);
+  ok('uncovered ตัดส่วนที่มีคานแล้ว', JSON.stringify(E.uncovered(m, true, -0.6, 0, 8.8)) === '[[5,8.8]]');
+  ok('uncovered ทับทั้งช่วง = ว่าง', E.uncovered(m, true, 3.05, 5, 8.8).length === 0);
+}
+
+console.log(fail ? `FAIL engine-test: ผิด ${fail} จาก ${pass + fail}` : `OK engine-test: ผ่าน ${pass} รายการ`);
+if (fail) process.exitCode = 1;
