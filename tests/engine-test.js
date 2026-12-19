@@ -133,5 +133,12 @@ const G = (r, name) => r.groups[name];
   ok('ขนาดคานติดลบ เตือน', r.warnings.some(w => w.includes('หน้าตัด')));
 }
 
+// 14) EI คงที่: คานสองช่วงขนาดต่างกัน (ไม่คิดน้ำหนักตัวคาน) ต้องได้ผลเหมือนขนาดเท่ากัน
+{
+  const r = E.analyze(model({ beams: [beam('B1', 0, 0, 4, 0, 1000, { b: 0.2, h: 0.4 }), beam('B2', 4, 0, 8, 0, 1000, { b: 0.2, h: 0.8 })],
+    columns: [col('C1', 0, 0), col('C2', 4, 0), col('C3', 8, 0)] }));
+  eq('EI คงที่ M-', G(r, 'B1').mn, -2000); eq('EI คงที่ R กลาง', R(r, 'C2'), 5000);
+}
+
 console.log(fail ? `FAIL engine-test: ผิด ${fail} จาก ${pass + fail}` : `OK engine-test: ผ่าน ${pass} รายการ`);
 if (fail) process.exitCode = 1;

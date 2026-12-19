@@ -6,7 +6,7 @@
 (function (root) {
   'use strict';
   const EPS = 1e-3;                 // ความคลาดเคลื่อนเรขาคณิต 1 มม.
-  const E_CONC = 2.4e9;             // kg/m2 (ค่าสัมพัทธ์ ไม่มีผลต่อแรงเมื่อใช้หน้าตัดเท่ากัน)
+  const EI_CONST = 1;               // คานต่อเนื่องถือว่า EI คงที่ทุกช่วง (เหมือนการคิดมือ) ขนาดคานมีผลแค่น้ำหนักตัวคาน
   const near = (a, b, t = EPS) => Math.abs(a - b) <= t;
 
   /* รุ่นของโครงสร้างข้อมูลในไฟล์ .json (ไม่ใช่เวอร์ชันโปรแกรม)
@@ -223,7 +223,7 @@
       let bw = +b.b || 0.2, bh = +b.h || 0.4;
       if (bw <= 0 || bh <= 0) { warnings.push(`คาน ${b.id}: ขนาดหน้าตัดไม่ถูกต้อง ใช้ 0.20×0.40 ม.`); bw = 0.2; bh = 0.4; }
       const wSelf = bw * bh * L.concrete, wWall = b.wall === false ? 0 : L.wallWeight * L.wallHeight;
-      beams.push({ src: b, id: b.id, group: b.group || '-', dir, c, s0, s1, bw, bh, EI: E_CONC * bw * bh ** 3 / 12,
+      beams.push({ src: b, id: b.id, group: b.group || '-', dir, c, s0, s1, bw, bh, EI: EI_CONST,
         wSelf, wWall, wExtra: +b.extraUDL || 0, w: wSelf + wWall + (+b.extraUDL || 0) });
     });
     // 2) แนวคานต่อเนื่อง (รวมคานแนวเดียวกันที่ต่อชนกัน)
