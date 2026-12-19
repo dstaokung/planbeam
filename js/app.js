@@ -352,12 +352,12 @@ function renderProps() {
       ${field('x มุม 1', 'p_x1', s.x1)}${field('y มุม 1', 'p_y1', s.y1)}${field('x มุม 2', 'p_x2', s.x2)}${field('y มุม 2', 'p_y2', s.y2)}
       ${field('ช่วงพาด L (ม.) ว่าง=อัตโนมัติ', 'p_span', s.span ?? '')}
       ${field(`ความหนา (ซม.) ว่าง=${+(m.loads.slabT * 100).toFixed(2)}`, 'p_t', s.t != null ? +(s.t * 100).toFixed(2) : '', 'number', 0.5)}
-      ${field(`วัสดุปูผิว+ฝ้า ว่าง=${fmt(m.loads.finish)}`, 'p_finish', s.finish ?? '', 'number', 1)}
-      ${field('LL เฉพาะพื้นนี้ (ว่าง=ค่าทั่วไป)', 'p_LL', s.LL ?? '', 'number', 1)}
-      ${field('DL กำหนดเอง (ว่าง=คิดจากความหนา)', 'p_DL', s.DL ?? '', 'number', 1)}</div>
+      ${field(`วัสดุปูผิว+ฝ้า (กก./ตร.ม.) ว่าง=${fmt(m.loads.finish)}`, 'p_finish', s.finish ?? '', 'number', 1)}
+      ${field('LL เฉพาะพื้นนี้ (กก./ตร.ม.) ว่าง=ค่าทั่วไป', 'p_LL', s.LL ?? '', 'number', 1)}
+      ${field('DL กำหนดเอง (กก./ตร.ม.) ว่าง=คิดจากความหนา', 'p_DL', s.DL ?? '', 'number', 1)}</div>
       <p class="note">DL กำหนดเอง ใช้กับพื้นพิเศษ เช่น แผ่นพื้นกลวง (hollow core) ที่น้ำหนักไม่เท่าความหนา×คอนกรีต ถ้ากรอก จะไม่ใช้ความหนาคิด DL</p>
       <p class="note">ช่วงพาดของแผ่นสำเร็จรูป = ระยะระหว่างศูนย์กลางคาน ปล่อยว่างจะใช้ขนาดมิติของพื้น แต่ละคานรับ w·L/2 หล่อในที่: สองทางใช้สามเหลี่ยม/คางหมู ถ้า ly/lx ≥ 2 ใช้ทางเดียว</p>`;
-    if (info) h += `<div class="ok">${esc(info.kind)}<br>DL = ${info.customDL ? `${fmt(info.DL)} (กำหนดเอง)` : `${fmt(info.t, 3)} × ${fmt(m.loads.concrete)} + ${fmt(info.finish)} = ${fmt(info.DL)}`} ; LL = ${fmt(info.LL)} ; w = <b>${fmt(info.w)}</b> กก./ตร.ม.</div>`;
+    if (info) h += `<div class="ok">${esc(info.kind)}<br>DL = ${info.customDL ? `${fmt(info.DL)} (กำหนดเอง)` : `${fmt(info.t, 3)} × ${fmt(m.loads.concrete)} + ${fmt(info.finish)} = ${fmt(info.DL)}`} ; LL = ${fmt(info.LL)} ; w = <b>${fmt(info.w)}</b> (กก./ตร.ม.)</div>`;
     el.innerHTML = h;
     const bind = (id, k, kind, opt) => { $('#' + id).onchange = e => {
       let v = e.target.value;
