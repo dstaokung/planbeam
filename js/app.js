@@ -58,7 +58,7 @@ function snapPoint(px, py) {
   let [x, y] = S2W(px, py);
   if (!$('#optSnap').checked) return [r2(x), r2(y)];
   let best = null, bd = 12;
-  keyPoints().forEach(p => {
+  (S.drag ? S.drag.keys : keyPoints()).forEach(p => {   // ระหว่างลาก ใช้จุดที่ไม่รวมตัวที่กำลังลาก (กัน snap ติดตัวเอง)
     const [sx, sy] = W2S(p[0], p[1]); const d = Math.hypot(sx - px, sy - py);
     if (d < bd) { bd = d; best = p; }
   });
@@ -162,6 +162,11 @@ function draw() {
           return near.concat(k < n ? sideB : sideA, k < n ? sideA : sideB);
         } });
   });
+  // จุดจับปลายคานที่เลือก (ลากเพื่อย้ายปลายคาน)
+  if (S.sel && S.sel.t === 'beam' && m.beams[S.sel.i]) {
+    const b = m.beams[S.sel.i];
+    [[b.x1, b.y1], [b.x2, b.y2]].forEach(([x, y]) => { const [X, Y] = W2S(x, y); o += `<rect x="${X - 5}" y="${Y - 5}" width="10" height="10" fill="#fff" stroke="#e0a800" stroke-width="2" pointer-events="none"/>`; });
+  }
   // เสา
   m.columns.forEach((c, i) => {
     const sel = S.sel && S.sel.t === 'col' && S.sel.i === i;
@@ -445,6 +450,7 @@ const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</
 <li>ปุ่ม <b>แสดงค่า</b> ที่แถบเครื่องมือเปิด/ปิดค่าบนผังทีละอย่าง: แรงเสา (กก.), M+ และ M− (กก.·ม.), V แรงเฉือนสูงสุด (กก.), w น้ำหนักแผ่สูงสุดบนคาน (กก./ม.) ปุ่ม “ซ่อนทั้งหมด” ปิดทุกค่า</li>
 <li>ป้ายชื่อและตัวเลขในผังจัดวางอัตโนมัติไม่ให้ซ้อนกัน ถ้าที่ไม่พอจะซ่อนค่าแรงบางคาน (มีแจ้งที่มุมซ้ายบน) ซูมเข้าเพื่อดู หรือดูครบในแท็บ “ผลลัพธ์”</li>
 <li>กด <b>+ พื้น</b> แล้วคลิกมุมสองมุม เลือกชนิดพื้นและทิศพาดที่แท็บ “รายการที่เลือก” <i>ทิศพาดคือทิศที่แผ่นสำเร็จรูปวางพาด</i> กำหนดความหนาพื้นตั้งต้นในแท็บ “ข้อมูลทั่วไป” และแก้เป็นรายแผ่นได้ DL = ความหนา × คอนกรีต + วัสดุปูผิว/ฝ้า</li>
+<li><b>ลากย้าย</b> (เครื่องมือ “เลือก”): ลากเสาเพื่อย้าย, ลากปลายคานเพื่อยืด/หดคาน (คานนอนเลื่อนแนว x คานตั้งเลื่อนแนว y) ตำแหน่งจะ snap เข้ากริด/ปลายคาน/เสา คานที่เลือกมีจุดจับสีขาวที่ปลาย ลากได้แม้อยู่ใต้เสา ตรงมุมที่คานชนกันจะเลือกคานตามทิศที่ลาก กด Esc ระหว่างลากเพื่อยกเลิก ย้อนกลับได้ด้วย Ctrl+Z<br><small>ย้ายเฉพาะชิ้นที่ลาก คาน/เสาที่ต่ออยู่ไม่ขยับตาม</small></li>
 <li>ดูผลที่แท็บ “ผลลัพธ์” คลิกคานเพื่อดูแผนภาพ M, V</li></ol>
 <h3>หลักการคำนวณ</h3><ul>
 <li>พื้นสำเร็จรูป: คานที่รับปลายแผ่นแต่ละข้างได้ w·L/2 คานที่ขนานทิศพาดไม่ได้รับ</li>
@@ -459,7 +465,7 @@ function update() {
   S.res = E.analyze(S.model);
   draw(); renderGeneral(); renderProps(); renderResults();
   $('#tab-help').innerHTML = HELP + `<p class="note">PlanBeam เวอร์ชัน ${VER.version} (อัปเดต ${VER.date}) · ดูประวัติการปรับปรุงใน CHANGELOG.md</p>`;
-  const hints = { select: 'คลิกเพื่อเลือก · ลากพื้นหลังเพื่อเลื่อน · ลูกกลิ้ง = ซูม', beam: S.draft ? 'คลิกจุดจบของคาน (Esc ยกเลิก)' : 'คลิกจุดเริ่มต้นของคาน', column: 'คลิกตำแหน่งเสา', slab: S.draft ? 'คลิกมุมตรงข้ามของพื้น' : 'คลิกมุมแรกของพื้น' };
+  const hints = { select: 'คลิกเพื่อเลือก · ลากเสาหรือปลายคานเพื่อย้าย · ลากพื้นหลังเพื่อเลื่อน · ลูกกลิ้ง = ซูม', beam: S.draft ? 'คลิกจุดจบของคาน (Esc ยกเลิก)' : 'คลิกจุดเริ่มต้นของคาน', column: 'คลิกตำแหน่งเสา', slab: S.draft ? 'คลิกมุมตรงข้ามของพื้น' : 'คลิกมุมแรกของพื้น' };
   $('#hint').textContent = hints[S.tool];
   document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === S.tool));
   $('#btnUndo').disabled = !S.hist.length; $('#btnRedo').disabled = !S.redo.length;
@@ -518,16 +524,82 @@ function onClick(e) {
     S.sel = { t: 'slab', i: S.model.slabs.length - 1 }; S.draft = null; setTab('props'); commit();
   }
 }
+/* ---------- ลากย้ายเสา / ปลายคาน ---------- */
+// คืนสิ่งที่ลากได้ใต้เมาส์ ลำดับ: 1) ปลายของคานที่เลือกอยู่ (จุดจับ แม้อยู่ใต้เสา) 2) เสา 3) ปลายคาน (ใกล้ปลาย ~10 px)
+// ตรงมุมที่หลายคานมาชนกัน เก็บไว้ทุกตัว (cands) แล้วเลือกตามทิศที่ลาก: ลากแนวนอน = คานนอน, แนวตั้ง = คานตั้ง
+function beamEndsNear(px, py, only) {
+  const out = [];
+  S.model.beams.forEach((b, i) => {
+    if (only != null && i !== only) return;
+    const tol = Math.max(10, (b.b ?? DEF_B) / 2 * S.view.s + 6);
+    [1, 2].forEach(end => {
+      const [X, Y] = W2S(b['x' + end], b['y' + end]), dist = Math.hypot(X - px, Y - py);
+      if (dist <= tol) out.push({ t: 'end', i, end, horiz: Math.abs(b.y1 - b.y2) < 1e-6, dist });
+    });
+  });
+  return out.sort((a, b) => a.dist - b.dist);
+}
+function dragTarget(el, px, py) {
+  if (S.sel && S.sel.t === 'beam') { const c = beamEndsNear(px, py, S.sel.i); if (c.length) return c[0]; }
+  const g = el && el.closest && el.closest('[data-t]'); if (!g) return null;
+  if (g.dataset.t === 'col') return { t: 'col', i: +g.dataset.i };
+  if (g.dataset.t !== 'beam') return null;
+  const c = beamEndsNear(px, py);
+  return c.length ? Object.assign({}, c[0], { cands: c }) : null;
+}
+function dragMove(e, px, py) {
+  const d = S.drag, m = S.model;
+  if (!d.moved) {
+    if (Math.abs(e.clientX - d.x0) + Math.abs(e.clientY - d.y0) <= 3) return;   // ยังไม่ถือว่าลาก (เป็นการคลิก)
+    if (d.cands && d.cands.length > 1) {   // มุมคาน: เลือกคานที่วางตามทิศที่ลาก
+      const wantH = Math.abs(e.clientX - d.x0) >= Math.abs(e.clientY - d.y0);
+      Object.assign(d, d.cands.find(c => c.horiz === wantH) || d.cands[0]);
+    }
+    d.moved = true; snapshot();
+    // จุด snap ทั้งหมด ยกเว้นตัวที่กำลังลาก
+    const self = d.t === 'col' ? m.columns[d.i] : m.beams[d.i], keep = {};
+    if (d.t === 'col') { keep.x = self.x; self.x = NaN; } else { keep.x = self['x' + d.end]; self['x' + d.end] = NaN; }
+    d.keys = keyPoints().filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+    if (d.t === 'col') self.x = keep.x; else self['x' + d.end] = keep.x;
+  }
+  const p = snapPoint(px, py);
+  if (d.t === 'col') { const c = m.columns[d.i]; c.x = p[0]; c.y = p[1]; }
+  else {
+    const b = m.beams[d.i], k = d.end, o = k === 1 ? 2 : 1;
+    if (d.horiz) { if (Math.abs(p[0] - b['x' + o]) >= 0.05) b['x' + k] = p[0]; }   // คานนอน: เลื่อนได้แค่แนว x
+    else { if (Math.abs(p[1] - b['y' + o]) >= 0.05) b['y' + k] = p[1]; }          // คานตั้ง: เลื่อนได้แค่แนว y
+  }
+  const q = d.t === 'col' ? m.columns[d.i] : { x: m.beams[d.i]['x' + d.end], y: m.beams[d.i]['y' + d.end] };
+  $('#coord').textContent = `x ${q.x.toFixed(2)}  y ${q.y.toFixed(2)} ม.`;
+  S.res = E.analyze(m); draw();
+}
 function wire() {
   const svg = $('#svg'); let pan = null, moved = false;
-  svg.addEventListener('pointerdown', e => { if (S.tool === 'select' && !e.target.closest('[data-t]') || e.button === 1) { pan = { x: e.clientX, y: e.clientY, ox: S.view.ox, oy: S.view.oy }; moved = false; svg.setPointerCapture(e.pointerId); } });
+  const local = e => { const rc = svg.getBoundingClientRect(); return [e.clientX - rc.left, e.clientY - rc.top]; };
+  svg.addEventListener('pointerdown', e => {
+    svg._skip = false;   // ธงข้ามคลิกหลังลาก ใช้ได้แค่คลิกที่ตามมาทันที (บางครั้งเบราว์เซอร์ไม่ส่งคลิกหลังลาก ธงจะค้าง)
+    if (S.tool === 'select' && e.button === 0) {
+      const d = dragTarget(e.target, ...local(e));
+      if (d) { S.drag = Object.assign(d, { x0: e.clientX, y0: e.clientY, moved: false }); svg.setPointerCapture(e.pointerId); return; }
+    }
+    if (S.tool === 'select' && !e.target.closest('[data-t]') || e.button === 1) { pan = { x: e.clientX, y: e.clientY, ox: S.view.ox, oy: S.view.oy }; moved = false; svg.setPointerCapture(e.pointerId); }
+  });
   svg.addEventListener('pointermove', e => {
-    const rc = svg.getBoundingClientRect(), px = e.clientX - rc.left, py = e.clientY - rc.top;
+    const [px, py] = local(e);
+    if (S.drag) { dragMove(e, px, py); return; }
     if (pan) { const dx = e.clientX - pan.x, dy = e.clientY - pan.y; if (Math.abs(dx) + Math.abs(dy) > 3) moved = true; S.view.ox = pan.ox + dx; S.view.oy = pan.oy + dy; draw(); return; }
     S.mouse = snapPoint(px, py); $('#coord').textContent = `x ${S.mouse[0].toFixed(2)}  y ${S.mouse[1].toFixed(2)} ม.`;
     if (S.tool !== 'select') draw();
+    else { const d = dragTarget(e.target, px, py); svg.style.cursor = !d ? '' : d.t === 'col' ? 'move' : d.horiz ? 'ew-resize' : 'ns-resize'; }
   });
-  svg.addEventListener('pointerup', e => { if (pan) { pan = null; if (moved) { moved = false; svg._skip = true; } } });
+  svg.addEventListener('pointerup', e => {
+    if (S.drag) {
+      const d = S.drag; S.drag = null;
+      if (d.moved) { svg._skip = true; S.sel = d.t === 'col' ? { t: 'col', i: d.i } : { t: 'beam', i: d.i }; commit(); }
+      return;
+    }
+    if (pan) { pan = null; if (moved) { moved = false; svg._skip = true; } }
+  });
   svg.addEventListener('click', e => { if (svg._skip) { svg._skip = false; return; } onClick(e); });
   svg.addEventListener('wheel', e => {
     e.preventDefault(); const rc = svg.getBoundingClientRect(), px = e.clientX - rc.left, py = e.clientY - rc.top;
@@ -571,6 +643,7 @@ function wire() {
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
     else if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); }
+    else if (k === 'escape' && S.drag) { const d = S.drag; S.drag = null; if (d.moved) { undo(); S.redo.pop(); $('#btnRedo').disabled = !S.redo.length; } }
     else if (k === 'escape') { S.draft = null; if (S.tool !== 'select') setTool('select'); else { S.sel = null; update(); } }
     else if (k === 'delete' || k === 'backspace') delSel();
     else if (k === 'v') setTool('select'); else if (k === 'b') setTool('beam'); else if (k === 'c') setTool('column'); else if (k === 's') setTool('slab');
