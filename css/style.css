@@ -49,3 +49,4 @@ svg text{font-family:Tahoma,"Noto Sans Thai",sans-serif}
 .lbl{font-size:13px;color:#445;margin-right:2px}
 button.tg{padding:4px 8px;min-width:34px}
 button.tg:not(.on){color:#7a8796;background:#f4f6f9}
+button:disabled{opacity:.45;cursor:default;background:#fff}

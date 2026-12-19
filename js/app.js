@@ -8,7 +8,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const r2 = v => Math.round(v * 100) / 100;
 
 const SHOW_DEF = { R: true, Mp: true, Mn: true, V: false, w: false };   // ค่าที่แสดงบนผัง (ปุ่มเปิด/ปิด)
-const S = { show: Object.assign({}, SHOW_DEF), colorBy: 'group', model: E.defaultModel(), sel: null, tool: 'select', view: { s: 60, ox: 80, oy: 80 }, res: null, hist: [], draft: null, mouse: null, tab: 'general' };
+const S = { show: Object.assign({}, SHOW_DEF), colorBy: 'group', model: E.defaultModel(), sel: null, tool: 'select', view: { s: 60, ox: 80, oy: 80 }, res: null, hist: [], redo: [], draft: null, mouse: null, tab: 'general' };
 const PAL = ['#1f77b4', '#d62728', '#2ca02c', '#9467bd', '#ff7f0e', '#17becf', '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22'];
 const gcol = {};
 const groupColor = g => gcol[g] || (gcol[g] = PAL[Object.keys(gcol).length % PAL.length]);
@@ -24,12 +24,19 @@ const tint = (hex, f = 0.72) => {   // ผสมสีกับขาว ใช�
 };
 
 /* ---------- เก็บ/ย้อนกลับ ---------- */
-function snapshot() { S.hist.push(JSON.stringify(S.model)); if (S.hist.length > 100) S.hist.shift(); }
+// hist = สถานะก่อนหน้า (ย้อนกลับ), redo = สถานะที่ย้อนออกมา (ทำซ้ำ) ; แก้ไขใหม่เมื่อไรล้าง redo
+function snapshot() { S.hist.push(JSON.stringify(S.model)); if (S.hist.length > 100) S.hist.shift(); S.redo = []; }
 function persist() { try { localStorage.setItem('planBeam.model', JSON.stringify(S.model)); } catch (e) {} }
 function commit() { persist(); update(); }
 function undo() {
   const h = S.hist.pop(); if (!h) return;
-  S.model = JSON.parse(h); S.sel = null; commit();
+  S.redo.push(JSON.stringify(S.model));
+  S.model = JSON.parse(h); S.sel = null; S.draft = null; commit();
+}
+function redo() {
+  const h = S.redo.pop(); if (!h) return;
+  S.hist.push(JSON.stringify(S.model));
+  S.model = JSON.parse(h); S.sel = null; S.draft = null; commit();
 }
 
 /* ---------- พิกัดหน้าจอ <-> เมตร ---------- */
@@ -430,7 +437,7 @@ const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</
 <li>ทุกคาน = น้ำหนักตัวคาน + ผนัง (ปิดได้เป็นรายคาน)</li>
 <li>คานแนวเดียวกันที่ต่อชนกัน = คานต่อเนื่อง; คานที่ปลาย/กลางวางบนคานอื่นโดยไม่มีเสา ถือว่าวางบนคานนั้น (คำนวณก่อน แล้วส่งปฏิกิริยาเป็นแรงจุด)</li>
 <li>จุดรองรับของแนวคาน = เสาบนแนวนั้น หรือจุดที่คานนั้นวางบนคานอื่น</li></ul>
-<h3>ปุ่มลัด</h3><p><code>V</code> เลือก <code>B</code> คาน <code>C</code> เสา <code>S</code> พื้น <code>Esc</code> ยกเลิก <code>Delete</code> ลบ <code>Ctrl+Z</code> ย้อนกลับ ลูกกลิ้งเมาส์ = ซูม ลากพื้นหลัง = เลื่อนผัง</p>
+<h3>ปุ่มลัด</h3><p><code>V</code> เลือก <code>B</code> คาน <code>C</code> เสา <code>S</code> พื้น <code>Esc</code> ยกเลิก <code>Delete</code> ลบ <code>Ctrl+Z</code> ย้อนกลับ <code>Ctrl+Y</code> / <code>Ctrl+Shift+Z</code> ทำซ้ำ ลูกกลิ้งเมาส์ = ซูม ลากพื้นหลัง = เลื่อนผัง</p>
 <h3>ข้อจำกัดรุ่นนี้</h3><ul><li>ชั้นเดียว ไม่ต่อน้ำหนักจากเสาชั้นบน</li><li>ไม่สลับ LL, ไม่คิดแรงบิด/การทรุด/ความแข็งของเสา</li><li>ข้อมูลเก็บในเครื่อง (บันทึกอัตโนมัติใน browser) ใช้ปุ่ม “บันทึก .json” เพื่อเก็บไฟล์</li></ul></div>`;
 
 function update() {
@@ -440,6 +447,7 @@ function update() {
   const hints = { select: 'คลิกเพื่อเลือก · ลากพื้นหลังเพื่อเลื่อน · ลูกกลิ้ง = ซูม', beam: S.draft ? 'คลิกจุดจบของคาน (Esc ยกเลิก)' : 'คลิกจุดเริ่มต้นของคาน', column: 'คลิกตำแหน่งเสา', slab: S.draft ? 'คลิกมุมตรงข้ามของพื้น' : 'คลิกมุมแรกของพื้น' };
   $('#hint').textContent = hints[S.tool];
   document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === S.tool));
+  $('#btnUndo').disabled = !S.hist.length; $('#btnRedo').disabled = !S.redo.length;
 }
 function setTab(t) {
   S.tab = t;
@@ -514,7 +522,7 @@ function wire() {
   window.addEventListener('resize', draw);
   document.querySelectorAll('#tools button').forEach(b => b.onclick = () => setTool(b.dataset.tool));
   document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
-  $('#btnUndo').onclick = undo; $('#btnDel').onclick = delSel; $('#btnFit').onclick = fit;
+  $('#btnUndo').onclick = undo; $('#btnRedo').onclick = redo; $('#btnDel').onclick = delSel; $('#btnFit').onclick = fit;
   const showBtns = document.querySelectorAll('#show button[data-show]');
   const syncShow = () => showBtns.forEach(b => b.classList.toggle('on', !!S.show[b.dataset.show]));
   showBtns.forEach(b => b.onclick = () => {
@@ -546,7 +554,8 @@ function wire() {
   window.addEventListener('keydown', e => {
     if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
     const k = e.key.toLowerCase();
-    if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); }
+    if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
+    else if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); }
     else if (k === 'escape') { S.draft = null; if (S.tool !== 'select') setTool('select'); else { S.sel = null; update(); } }
     else if (k === 'delete' || k === 'backspace') delSel();
     else if (k === 'v') setTool('select'); else if (k === 'b') setTool('beam'); else if (k === 'c') setTool('column'); else if (k === 's') setTool('slab');
