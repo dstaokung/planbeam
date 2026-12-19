@@ -482,9 +482,18 @@ function diagramSvg(ln) {
     });
     return o;
   };
-  let o = `<svg class="dg" viewBox="0 0 ${W} ${2 * H1 + 112}" width="100%">`;
+  let o = `<svg class="dg" viewBox="0 0 ${W} ${2 * H1 + 128}" width="100%">`;
   // คานและจุดรองรับ
-  const yb = 34; o += `<line x1="${X(x0)}" y1="${yb}" x2="${X(x1)}" y2="${yb}" stroke="#222" stroke-width="4"/>`;
+  const yb = 50;
+  // น้ำหนักแผ่ (UDL): แถบสี่เหลี่ยมวางบนคานพร้อมลูกศรลงตลอดช่วง สูงตามขนาด w ; ช่วงติดกันที่ w เท่ากันรวมเป็นแถบเดียว
+  const runs = [];
+  ln.sol.elems.forEach(el => { const last = runs[runs.length - 1]; if (last && Math.abs(last.w - el.w) < 0.5 && Math.abs(last.x1 - el.x0) < 1e-6) last.x1 = el.x1; else runs.push({ x0: el.x0, x1: el.x1, w: el.w }); });
+  const wmax = Math.max(1, ...runs.map(u => Math.abs(u.w))), uTop = u => yb - 3 - (7 + 9 * Math.abs(u.w) / wmax);
+  runs.forEach(u => { if (Math.abs(u.w) < 0.5) return; const a = X(u.x0), b = X(u.x1), t = uTop(u);
+    o += `<rect x="${a}" y="${t}" width="${b - a}" height="${yb - 3 - t}" fill="#fbe3d0" stroke="none"/><line x1="${a}" y1="${t}" x2="${b}" y2="${t}" stroke="#b5651d" stroke-width="1.2"/>`;
+    const nA = Math.max(1, Math.round((b - a) / 11)); for (let i = 0; i <= nA; i++) { const x = a + 2 + (b - a - 4) * i / nA;
+      o += `<line x1="${x}" y1="${t}" x2="${x}" y2="${yb - 5}" stroke="#b5651d" stroke-width="0.8"/><path d="M${x} ${yb - 2.5} l-2.2 -4 h4.4z" fill="#b5651d"/>`; } });
+  o += `<line x1="${X(x0)}" y1="${yb}" x2="${X(x1)}" y2="${yb}" stroke="#222" stroke-width="4"/>`;
   ln.reactions.forEach(r => { o += `<path d="M${X(r.s)} ${yb + 2} l-6 11 h12z" fill="${r.type === 'col' ? '#222' : '#fff'}" stroke="#222"/><text x="${X(r.s)}" y="${yb + 24}" font-size="9.5" text-anchor="middle" fill="${r.R < 0 ? '#c00' : '#0a5'}">${fmt(r.R)}</text>`; });
   // แรงจุด (เช่น คานฝากที่วางบนคานนี้) : ลูกศรพร้อมขนาดแรง
   const pxs = [];
@@ -492,12 +501,15 @@ function diagramSvg(ln) {
   ptsP.forEach((p, k) => { const x = X(p.s), up = p.P < 0; pxs.push(x);
     const nb = k > 0 && x - X(ptsP[k - 1].s) < 60, na = k < ptsP.length - 1 && X(ptsP[k + 1].s) - x < 60;
     const anc = x > W - 30 ? 'end' : x < 30 ? 'start' : na ? 'end' : nb ? 'start' : 'middle', tx = anc === 'end' ? x + 4 : anc === 'start' ? x - 4 : x;
-    o += `<line x1="${x}" y1="${yb - 24}" x2="${x}" y2="${yb - 4}" stroke="#1a5fb4" stroke-width="1.8"/>`
-      + (up ? `<path d="M${x} ${yb - 26} l-4 7 h8z" fill="#1a5fb4"/>` : `<path d="M${x} ${yb - 3} l-4 -7 h8z" fill="#1a5fb4"/>`)
-      + `<text x="${Math.min(W - 2, Math.max(2, tx))}" y="${yb - 27}" font-size="9.5" font-weight="700" text-anchor="${anc}" fill="#1a5fb4">P=${fmt(Math.abs(p.P))}</text>`; });
-  ln.sol.elems.forEach(el => { const L = el.x1 - el.x0, mid = [0.5, 0.3, 0.7, 0.2, 0.8].map(f => el.x0 + f * L).find(x => pxs.every(px => Math.abs(px - X(x)) > 5 + 2.9 * fmt(el.w).length)); if (L > 0.5 && mid != null) o += `<text x="${X(mid)}" y="${yb - 6}" font-size="9.5" text-anchor="middle" fill="#555">${fmt(el.w)}</text>`; });
-  o += panel('แรงเฉือน V (กก.)', 'V', Vmax, 66, false);
-  o += panel('โมเมนต์ M (กก.·ม.) ท้องคานดึง=ลง', 'M', Mmax, 66 + H1 + 22, true);
+    o += `<line x1="${x}" y1="${yb - 34}" x2="${x}" y2="${yb - 4}" stroke="#1a5fb4" stroke-width="1.8"/>`
+      + (up ? `<path d="M${x} ${yb - 36} l-4 7 h8z" fill="#1a5fb4"/>` : `<path d="M${x} ${yb - 3} l-4 -7 h8z" fill="#1a5fb4"/>`)
+      + `<text x="${Math.min(W - 2, Math.max(2, tx))}" y="${yb - 37}" font-size="9.5" font-weight="700" text-anchor="${anc}" fill="#1a5fb4">P=${fmt(Math.abs(p.P))}</text>`; });
+  runs.forEach(u => { if (Math.abs(u.w) < 0.5) return; const a = X(u.x0), b = X(u.x1);
+    for (const txt of ['w=' + fmt(u.w), fmt(u.w)]) { const tw = 2.65 * txt.length;
+      const c = [0.5, 0.3, 0.7, 0.2, 0.8, 0.15, 0.85].map(f => a + f * (b - a)).find(c => c - tw >= a - 2 && c + tw <= b + 2 && pxs.every(px => px < c - tw - 3 || px > c + tw + 3));
+      if (c != null) { o += `<text x="${c}" y="${uTop(u) - 2.5}" font-size="9.5" text-anchor="middle" fill="#8a4a12">${txt}</text>`; break; } } });
+  o += panel('แรงเฉือน V (กก.)', 'V', Vmax, 82, false);
+  o += panel('โมเมนต์ M (กก.·ม.) ท้องคานดึง=ลง', 'M', Mmax, 82 + H1 + 22, true);
   o += '</svg>';
   return o;
 }
