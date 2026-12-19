@@ -345,7 +345,7 @@ function renderMulti(el) {
       ${mf('กว้าง b (ม.)', 'm_b', same(by.beam, b => b.b ?? DEF_B))}${mf('ลึก h (ม.)', 'm_h', same(by.beam, b => b.h ?? DEF_H))}
       ${mf('น้ำหนักเพิ่ม (กก./ม.)', 'm_extra', same(by.beam, b => b.extraUDL ?? 0), 'number', 1)}
       <label>มีผนังบนคาน</label><select id="m_wall"><option value="">${wall === undefined ? '(หลายค่า) ไม่เปลี่ยน' : 'ไม่เปลี่ยน'}</option><option value="1" ${wall === true ? 'selected' : ''}>มีผนัง</option><option value="0" ${wall === false ? 'selected' : ''}>ไม่มีผนัง</option></select></div>
-      <p class="note">คาน: ${by.beam.map(b => esc(b.id)).join(', ')}</p>`;
+      <p class="note">คาน: ${by.beam.map(b => esc(b.id)).join(', ')}</p><button id="m_splitX" title="แบ่งคานที่เลือกที่เสาและคานตั้งฉาก">แบ่งคานที่จุดตัด</button>`;
   }
   if (by.col.length) {
     h += `<h3>เสา ${by.col.length} ต้น</h3><div class="f">
@@ -379,6 +379,13 @@ function renderMulti(el) {
     numIn('m_t', by.slab, 't', { pos: true, blank: true }, 100); numIn('m_finish', by.slab, 'finish', { min0: true, blank: true }); numIn('m_LL', by.slab, 'LL', { min0: true, blank: true });
   }
   $('#m_del').onclick = delSel;
+  if ($('#m_splitX')) $('#m_splitX').onclick = () => {
+    const keepOther = items.filter(x => x.t !== 'beam');
+    const r = splitExisting(items.filter(x => x.t === 'beam').map(x => x.i));
+    if (!r) { flash('คานที่เลือกไม่มีเสา/คานขวางอยู่ระหว่างปลาย'); return; }
+    // index เสา/พื้นไม่เปลี่ยน ; คาน: ใช้ index ใหม่ทั้งหมด (คานที่ไม่ถูกแบ่งก็รวมอยู่ใน r)
+    setSel(keepOther.concat(r.map(i => ({ t: 'beam', i })))); commit();
+  };
 }
 function renderProps() {
   const m = S.model, el = $('#tab-props'), sel = S.sel;
@@ -394,7 +401,7 @@ function renderProps() {
       ${field('น้ำหนักเพิ่ม (กก./ม.)', 'p_extra', b.extraUDL ?? 0, 'number', 1)}
       <label>มีผนังบนคาน</label><input id="p_wall" type="checkbox" ${b.wall === false ? '' : 'checked'}></div>
       <p class="note">คานต่อเนื่องคือคานที่อยู่แนวเดียวกันและต่อชนปลายกัน ชื่อกลุ่มต่างกันได้ (ใช้แยกขนาดเหล็กเสริม) ระบบจะคำนวณเป็นคานต่อเนื่องเส้นเดียว แล้วสรุปค่าสูงสุดตามกลุ่ม</p>
-      <button id="p_split">แบ่งคานตรงกลาง</button> <button id="p_selGroup">เลือกทุกคานกลุ่ม ${esc(b.group || '-')}</button> <button id="p_selSize">เลือกทุกคานขนาด ${sizeKey(b)}</button>`;
+      <button id="p_split">แบ่งคานตรงกลาง</button> <button id="p_splitX" title="แบ่งที่เสาและคานที่ตั้งฉากซึ่งอยู่บนคานนี้">แบ่งที่จุดตัด</button> <button id="p_selGroup">เลือกทุกคานกลุ่ม ${esc(b.group || '-')}</button> <button id="p_selSize">เลือกทุกคานขนาด ${sizeKey(b)}</button>`;
     el.innerHTML = h;
     const bind = (id, k, num, opt) => { $('#' + id).onchange = e => {
       let v = e.target.value; if (num) { v = readNum(e.target, b[k], opt); if (v == null) return; }
@@ -402,6 +409,7 @@ function renderProps() {
     bindId('p_id', b, m.beams, 'id', 'คาน'); bind('p_group', 'group'); bind('p_x1', 'x1', 1); bind('p_y1', 'y1', 1); bind('p_x2', 'x2', 1); bind('p_y2', 'y2', 1);
     bind('p_b', 'b', 1, { pos: true }); bind('p_h', 'h', 1, { pos: true }); bind('p_extra', 'extraUDL', 1);
     $('#p_wall').onchange = e => { snapshot(); b.wall = e.target.checked; commit(); };
+    $('#p_splitX').onclick = () => { const r = splitExisting([sel.i]); if (!r) { flash('คานนี้ไม่มีเสา/คานขวางอยู่ระหว่างปลาย'); return; } setSel(r.map(i => ({ t: 'beam', i }))); commit(); };
     $('#p_selGroup').onclick = () => { setSel(m.beams.map((x, i) => ({ t: 'beam', i, x })).filter(o => (o.x.group || '-') === (b.group || '-'))); update(); };
     $('#p_selSize').onclick = () => { setSel(m.beams.map((x, i) => ({ t: 'beam', i, x })).filter(o => sizeKey(o.x) === sizeKey(b))); update(); };
     $('#p_split').onclick = () => {
@@ -517,7 +525,7 @@ function renderResults() {
 
 const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</h3><ol>
 <li>กด <b>โหลดตัวอย่าง</b> เพื่อดูแบบชั้นล่าง A-02 หรือกด <b>ใหม่</b> แล้วตั้งค่าที่แท็บ “ข้อมูลทั่วไป”</li>
-<li>กด <b>+ คาน</b> คลิกจุดเริ่มและจุดจบ (คานเอียงจะถูกจัดให้ตรงแนวนอน/แนวตั้งอัตโนมัติ) คานยาวที่ต้องการแบ่งชื่อกลุ่ม ให้วาดเป็นหลายท่อนต่อกัน หรือใช้ปุ่ม “แบ่งคานตรงกลาง”</li>
+<li>กด <b>+ คาน</b> (วาดยาวผ่านเสา/คานขวางได้ โปรแกรมแบ่งเป็นช่วงที่จุดนั้นให้ และไม่สร้างซ้ำทับคานเดิม คานเดิมแบ่งได้ด้วยปุ่ม “แบ่งที่จุดตัด”) คลิกจุดเริ่มและจุดจบ (คานเอียงจะถูกจัดให้ตรงแนวนอน/แนวตั้งอัตโนมัติ) คานยาวที่ต้องการแบ่งชื่อกลุ่ม ให้วาดเป็นหลายท่อนต่อกัน หรือใช้ปุ่ม “แบ่งคานตรงกลาง”</li>
 <li>กด <b>+ เสา</b> แล้วคลิกตำแหน่งเสา (จะ snap เข้าจุดกริด/ปลายคาน) ขนาดเสาแก้ได้ในแท็บ “รายการที่เลือก” เสาต้นถัดไปจะใช้ขนาดเดียวกับต้นล่าสุด</li>
 <li>ผังวาดคานกว้างตามขนาด b จริง และเสาตามขนาดจริง เลือก <b>สีคาน</b> ที่แถบเครื่องมือ: ตามกลุ่ม หรือตามขนาด b×h (ดูคำอธิบายสีที่มุมขวาบนของผัง)</li>
 <li>ปุ่ม <b>แสดงค่า</b> ที่แถบเครื่องมือเปิด/ปิดค่าบนผังทีละอย่าง: แรงเสา (กก.), M+ และ M− (กก.·ม.), V แรงเฉือนสูงสุด (กก.), w น้ำหนักแผ่สูงสุดบนคาน (กก./ม.) ปุ่ม “ซ่อนทั้งหมด” ปิดทุกค่า</li>
@@ -540,7 +548,7 @@ function update() {
   draw(); renderGeneral(); renderProps(); renderResults();
   $('#tab-help').innerHTML = HELP + `<p class="note">PlanBeam เวอร์ชัน ${VER.version} (อัปเดต ${VER.date}) · ดูประวัติการปรับปรุงใน CHANGELOG.md</p>`;
   const hints = { select: 'คลิกเพื่อเลือก · ลากเสาหรือปลายคานเพื่อย้าย · Shift+คลิก/Shift+ลากกรอบ = เลือกหลายรายการ · ลากพื้นหลังเพื่อเลื่อน · ลูกกลิ้ง = ซูม', beam: S.draft ? 'คลิกจุดจบของคาน (Esc ยกเลิก)' : 'คลิกจุดเริ่มต้นของคาน', column: 'คลิกตำแหน่งเสา', slab: S.draft ? 'คลิกมุมตรงข้ามของพื้น' : 'คลิกมุมแรกของพื้น' };
-  $('#hint').textContent = hints[S.tool];
+  const hint = $('#hint'); hint.dataset.base = hints[S.tool]; if (!hint.classList.contains('flash')) hint.textContent = hints[S.tool];
   document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === S.tool));
   $('#btnUndo').disabled = !S.hist.length; $('#btnRedo').disabled = !S.redo.length;
 }
@@ -556,6 +564,54 @@ function delSel() {
   snapshot();
   items.slice().sort((a, b) => b.i - a.i).forEach(x => S.model[ARR[x.t]].splice(x.i, 1));   // ลบจาก index มากไปน้อย ไม่ให้ index เลื่อน
   S.sel = null; commit();
+}
+
+/* ---------- แบ่งคานที่จุดตัด ----------
+ * วาดคาน a->q: ตัดส่วนที่ทับคานเดิมแนวเดียวกันทิ้ง แล้วแบ่งที่เสาและคานตั้งฉาก ; คืน index คานที่สร้าง */
+function addBeamSplit(a, q) {
+  const m = S.model, horiz = Math.abs(a[1] - q[1]) < 1e-9, c = horiz ? a[1] : a[0];
+  const s0 = horiz ? Math.min(a[0], q[0]) : Math.min(a[1], q[1]), s1 = horiz ? Math.max(a[0], q[0]) : Math.max(a[1], q[1]);
+  const pt = s => horiz ? [s, c] : [c, s], fwd = horiz ? q[0] >= a[0] : q[1] >= a[1];
+  const spans = [];
+  E.uncovered(m, horiz, c, s0, s1).forEach(([u, v]) => {
+    const tmp = horiz ? { x1: u, y1: c, x2: v, y2: c } : { x1: c, y1: u, x2: c, y2: v };
+    const cut = [u, ...E.splitPoints(m, tmp), v];
+    for (let k = 0; k < cut.length - 1; k++) spans.push([cut[k], cut[k + 1]]);
+  });
+  if (!fwd) spans.reverse();   // เรียงตามทิศที่วาด
+  if (!spans.length) return [];
+  snapshot();
+  return spans.map(([u, v]) => {
+    const [p1, p2] = fwd ? [pt(u), pt(v)] : [pt(v), pt(u)];
+    m.beams.push({ id: nextId('B', m.beams, 'id'), group: '-', x1: p1[0], y1: p1[1], x2: p2[0], y2: p2[1] });
+    return m.beams.length - 1;
+  });
+}
+/* แบ่งคานที่มีอยู่ (index ที่ให้มา) ที่เสา/คานตั้งฉาก ; ชิ้นแรกใช้รหัส <เดิม>a, <เดิม>b, ... ; คืน index ใหม่ของทุกชิ้น */
+function splitExisting(idx) {
+  const m = S.model, plan = [];
+  idx.forEach(i => { const b = m.beams[i]; const pts = E.splitPoints(m, b, i); if (pts.length) plan.push({ i, b, pts }); });
+  if (!plan.length) return null;
+  snapshot();
+  const keep = new Set(idx.map(i => m.beams[i]));
+  plan.sort((p, q) => q.i - p.i).forEach(({ i, b, pts }) => {
+    const horiz = Math.abs(b.y1 - b.y2) < 1e-9, c = horiz ? b.y1 : b.x1, fwd = horiz ? b.x2 >= b.x1 : b.y2 >= b.y1;
+    const s0 = horiz ? Math.min(b.x1, b.x2) : Math.min(b.y1, b.y2), s1 = horiz ? Math.max(b.x1, b.x2) : Math.max(b.y1, b.y2);
+    let cut = [s0, ...pts, s1]; if (!fwd) cut = cut.reverse();
+    const pt = s => horiz ? [s, c] : [c, s], base = b.id, parts = [];
+    for (let k = 0; k < cut.length - 1; k++) {
+      const [p1, p2] = [pt(cut[k]), pt(cut[k + 1])];
+      parts.push(Object.assign({}, b, { x1: p1[0], y1: p1[1], x2: p2[0], y2: p2[1] }));
+    }
+    m.beams.splice(i, 1, ...parts);
+    parts.forEach((o, k) => { o.id = uniqueId(base + String.fromCharCode(97 + k), m.beams, 'id', o); keep.add(o); });
+    keep.delete(b);
+  });
+  return m.beams.map((o, i) => keep.has(o) ? i : -1).filter(i => i >= 0);
+}
+function flash(msg) {   // ข้อความแจ้งชั่วคราวที่แถบคำแนะนำ แล้วกลับเป็นคำแนะนำปกติ
+  const h = $('#hint'); h.textContent = msg; h.classList.add('flash'); clearTimeout(flash.t);
+  flash.t = setTimeout(() => { h.classList.remove('flash'); h.textContent = h.dataset.base || ''; }, 2500);
 }
 
 /* ---------- เมาส์ ---------- */
@@ -593,8 +649,10 @@ function onClick(e) {
     let q = p; const a = S.draft.p;
     if (Math.abs(q[0] - a[0]) >= Math.abs(q[1] - a[1])) q = [q[0], a[1]]; else q = [a[0], q[1]];
     if (Math.hypot(q[0] - a[0], q[1] - a[1]) < 0.05) { S.draft = null; update(); return; }
-    snapshot(); S.model.beams.push({ id: nextId('B', S.model.beams, 'id'), group: '-', x1: a[0], y1: a[1], x2: q[0], y2: q[1] });
-    S.sel = { t: 'beam', i: S.model.beams.length - 1 }; S.draft = { t: 'beam', p: q }; commit();
+    const made = addBeamSplit(a, q);
+    if (!made.length) { S.draft = { t: 'beam', p: q }; flash('แนวนี้มีคานอยู่แล้วทั้งช่วง ไม่ได้สร้างคานซ้ำ'); update(); return; }
+    setSel(made.map(i => ({ t: 'beam', i }))); S.draft = { t: 'beam', p: q }; commit();
+    if (made.length > 1) flash(`แบ่งเป็น ${made.length} ช่วงที่เสา/คานขวาง`);
   } else if (S.tool === 'slab') {
     if (!S.draft) { S.draft = { t: 'slab', p }; update(); return; }
     const a = S.draft.p; if (Math.abs(p[0] - a[0]) < 0.1 || Math.abs(p[1] - a[1]) < 0.1) { S.draft = null; update(); return; }

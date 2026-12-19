@@ -162,5 +162,15 @@ const G = (r, name) => r.groups[name];
   eq('โมเดลเก่า DL 300 หลัง normalize', E.analyze(E.normalizeModel(old).model).totalReact, 500 * 16 + 2 * 4 * 192, 1e-6);
 }
 
+// 16) จุดแบ่งคาน / ช่วงที่ยังไม่มีคาน
+{
+  const m = require('../examples/ground-floor.json');
+  ok('splitPoints แนว y=3.05', JSON.stringify(E.splitPoints(m, { x1: 0, y1: 3.05, x2: 8.8, y2: 3.05 })) === '[1.65,2.65,5]');
+  ok('splitPoints แนว x=5', JSON.stringify(E.splitPoints(m, { x1: 5, y1: 0, x2: 5, y2: 10.85 })) === '[3.05,4.35,5.55,9.55]');
+  ok('splitPoints ไม่นับปลายคาน', E.splitPoints(m, { x1: 5, y1: 3.05, x2: 8.8, y2: 3.05 }).length === 0);
+  ok('uncovered ตัดส่วนที่มีคานแล้ว', JSON.stringify(E.uncovered(m, true, -0.6, 0, 8.8)) === '[[5,8.8]]');
+  ok('uncovered ทับทั้งช่วง = ว่าง', E.uncovered(m, true, 3.05, 5, 8.8).length === 0);
+}
+
 console.log(fail ? `FAIL engine-test: ผิด ${fail} จาก ${pass + fail}` : `OK engine-test: ผ่าน ${pass} รายการ`);
 if (fail) process.exitCode = 1;

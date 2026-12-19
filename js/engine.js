@@ -395,6 +395,33 @@
     return { lines, beams: beamRes, groups, columns: colList, slabs: slabInfo, warnings, totalExternal, totalReact, loads: L, order };
   }
 
+  /* จุดที่ควรแบ่งคาน: เสาที่อยู่บนคาน และคานแนวตั้งฉากที่ตัดผ่าน/มาชน (ไม่นับที่ปลายคานเอง)
+   * คืนตำแหน่งตามแนวคาน (x ของคานนอน, y ของคานตั้ง) เรียงจากน้อยไปมาก ; skip = index คานที่ไม่ต้องดู */
+  function splitPoints(model, b, skip) {
+    const horiz = near(b.y1, b.y2), c = horiz ? b.y1 : b.x1;
+    const s0 = horiz ? Math.min(b.x1, b.x2) : Math.min(b.y1, b.y2), s1 = horiz ? Math.max(b.x1, b.x2) : Math.max(b.y1, b.y2);
+    const inner = v => v > s0 + 0.01 && v < s1 - 0.01, pts = [];
+    (model.columns || []).forEach(col => { const cc = horiz ? col.y : col.x, ss = horiz ? col.x : col.y; if (near(cc, c) && inner(ss)) pts.push(ss); });
+    (model.beams || []).forEach((o, i) => {
+      if (i === skip || o === b) return;
+      const oh = near(o.y1, o.y2); if (oh === horiz) return;            // สนใจเฉพาะคานตั้งฉาก
+      const oc = oh ? o.y1 : o.x1, a0 = oh ? Math.min(o.x1, o.x2) : Math.min(o.y1, o.y2), a1 = oh ? Math.max(o.x1, o.x2) : Math.max(o.y1, o.y2);
+      if (inner(oc) && c >= a0 - EPS && c <= a1 + EPS) pts.push(oc);
+    });
+    pts.sort((p, q) => p - q);
+    return pts.filter((v, i) => i === 0 || v - pts[i - 1] > EPS);
+  }
+  /* ส่วนของช่วง [s0,s1] บนแนวคาน (horiz, c) ที่ยังไม่มีคานแนวเดียวกันทับอยู่ */
+  function uncovered(model, horiz, c, s0, s1, skip) {
+    let segs = [[s0, s1]];
+    (model.beams || []).forEach((o, i) => {
+      if (i === skip || near(o.y1, o.y2) !== horiz || !near(horiz ? o.y1 : o.x1, c)) return;
+      const a = horiz ? Math.min(o.x1, o.x2) : Math.min(o.y1, o.y2), z = horiz ? Math.max(o.x1, o.x2) : Math.max(o.y1, o.y2);
+      segs = segs.flatMap(([p, q]) => (z <= p + EPS || a >= q - EPS) ? [[p, q]] : [[p, Math.max(p, a)], [Math.min(q, z), q]].filter(([u, v]) => v - u > 0.01));
+    });
+    return segs;
+  }
+
   /* ค่าสำหรับวาดแผนภาพของแนวคาน */
   function diagram(line, n = 24) {
     if (!line.sol) return null;
@@ -409,6 +436,6 @@
     return pts;
   }
 
-  const api = { analyze, diagram, defaultModel, normalizeModel, slabEdges, slabDL, solveBeam, near, EPS, SCHEMA };
+  const api = { analyze, diagram, defaultModel, normalizeModel, slabEdges, slabDL, splitPoints, uncovered, solveBeam, near, EPS, SCHEMA };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BeamEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
