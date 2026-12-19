@@ -933,7 +933,7 @@ function openReport() {
     .pg{break-before:page;page-break-before:always}.lg{white-space:nowrap;margin-right:6px}.lg i{display:inline-block;width:16px;height:7px;border:1.5px solid;margin-right:3px;vertical-align:middle}
     .sign{margin-top:24px}.sign td{text-align:center;border:0;padding:12px}tr{break-inside:avoid}
     .bar{position:sticky;top:0;background:#fff;border-bottom:1px solid #ccc;padding:6px 0;margin-bottom:8px}.bar button{font:inherit;padding:4px 12px}
-    @media print{.bar{display:none}body{padding:0;max-width:none}}`;
+    @media print{.bar{display:none}body{padding:0 3px 0 1px;max-width:none}}`;
   win.document.open();
   win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>รายการคำนวณ - ${esc(m.meta.name)}</title><style>${css}</style></head><body>
     <div class="bar"><button onclick="print()">พิมพ์ / บันทึก PDF</button> <span class="small">เลือกเครื่องพิมพ์ “Save as PDF / บันทึกเป็น PDF” เพื่อได้ไฟล์ PDF ; กระดาษ A4</span></div>${h}</body></html>`);
