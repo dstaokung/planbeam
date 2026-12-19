@@ -112,7 +112,7 @@ const G = (r, name) => r.groups[name];
     columns: [{ id: 'C1', x: 0, y: 0 }, { x: 'x', y: 1 }], slabs: [{ name: 'S1', type: 'precast', x1: 0, y1: 0, x2: 4, y2: 3, span: '', DL: '' }] });
   ok('normalize schema', m.meta.schema === E.SCHEMA); ok('normalize level', m.level && m.level.z === 0);
   ok('normalize grid', Array.isArray(m.grid.x) && Array.isArray(m.grid.y));
-  ok('normalize loads', m.loads.DL === 300 && m.loads.LL === 200 && m.loads.concrete === 2400);
+  ok('normalize loads (DL 300 -> 10 ซม. + ผิว 60)', m.loads.slabT === 0.1 && m.loads.finish === 60 && !('DL' in m.loads) && m.loads.LL === 200 && m.loads.concrete === 2400);
   ok('normalize คานพิกัดไม่ครบถูกตัด', m.beams.length === 1 && m.beams[0].x2 === 4);
   ok('normalize b,h เสียถูกลบ', m.beams[0].b === undefined && m.beams[0].h === undefined);
   ok('normalize เสาเสียถูกตัด', m.columns.length === 1);
@@ -140,6 +140,26 @@ const G = (r, name) => r.groups[name];
   const r = E.analyze(model({ beams: [beam('B1', 0, 0, 4, 0, 1000, { b: 0.2, h: 0.4 }), beam('B2', 4, 0, 8, 0, 1000, { b: 0.2, h: 0.8 })],
     columns: [col('C1', 0, 0), col('C2', 4, 0), col('C3', 8, 0)] }));
   eq('EI คงที่ M-', G(r, 'B1').mn, -2000); eq('EI คงที่ R กลาง', R(r, 'C2'), 5000);
+}
+
+// 15) DL พื้นจากความหนา
+{
+  const L = { slabT: 0.10, finish: 50, concrete: 2400, LL: 200 };
+  eq('DL ค่าทั่วไป = 0.10×2400+50', E.slabDL({}, L).DL, 290, 1e-9);
+  eq('DL พื้นหนา 12 ซม.', E.slabDL({ t: 0.12 }, L).DL, 0.12 * 2400 + 50, 1e-9);
+  eq('DL พื้นหนา 12 ซม. ผิว 100', E.slabDL({ t: 0.12, finish: 100 }, L).DL, 388, 1e-9);
+  const c = E.slabDL({ t: 0.12, DL: 350 }, L); ok('DL กำหนดเองชนะความหนา', c.DL === 350 && c.custom);
+  const e = E.slabEdges({ type: 'precast', dir: 'X', t: 0.15, x1: 0, y1: 0, x2: 4, y2: 4 }, L);
+  eq('slabEdges ใช้ความหนา: q = (0.15×2400+50+200)×4/2', e.edges[0].q, (360 + 50 + 200) * 2, 1e-9);
+  // แปลงไฟล์เก่า: DL ต่ำกว่า 240 -> ความหนาน้อยลง DL เท่าเดิมพอดี
+  const m2 = E.normalizeModel({ loads: { DL: 200 }, slabs: [] }).model;
+  eq('แปลง DL 200 เท่าเดิม', m2.loads.slabT * m2.loads.concrete + m2.loads.finish, 200, 1e-9);
+  // โมเดลเก่าที่ไม่ผ่าน normalize ยังใช้ DL เดิม
+  const old = { loads: { DL: 300, LL: 200, wallWeight: 0, wallHeight: 0, concrete: 2400 },
+    beams: [beam('H1', 0, 0, 4, 0), beam('H2', 0, 4, 4, 4)], columns: [col('A1', 0, 0), col('A2', 4, 0), col('B1', 0, 4), col('B2', 4, 4)],
+    slabs: [{ name: 'S1', type: 'precast', dir: 'Y', x1: 0, y1: 0, x2: 4, y2: 4 }] };
+  eq('โมเดลเก่า DL 300 ไม่ normalize', E.analyze(old).totalReact, 500 * 16 + 2 * 4 * 192, 1e-6);
+  eq('โมเดลเก่า DL 300 หลัง normalize', E.analyze(E.normalizeModel(old).model).totalReact, 500 * 16 + 2 * 4 * 192, 1e-6);
 }
 
 console.log(fail ? `FAIL engine-test: ผิด ${fail} จาก ${pass + fail}` : `OK engine-test: ผ่าน ${pass} รายการ`);

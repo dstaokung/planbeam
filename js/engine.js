@@ -10,10 +10,20 @@
   const near = (a, b, t = EPS) => Math.abs(a - b) <= t;
 
   /* รุ่นของโครงสร้างข้อมูลในไฟล์ .json (ไม่ใช่เวอร์ชันโปรแกรม)
-   * schema 1: ชั้นเดียว { meta, level, grid, loads, beams, columns, slabs }
-   * (อนาคต: schema 2 หลายชั้น จะแปลงไฟล์ schema 1 ให้อัตโนมัติใน normalizeModel) */
-  const SCHEMA = 1;
-  const DEFAULT_LOADS = { DL: 240, LL: 200, wallWeight: 110, wallHeight: 3, concrete: 2400 };
+   * schema 1: ชั้นเดียว { meta, level, grid, loads, beams, columns, slabs } ; loads.DL = DL พื้น (กก./ตร.ม.)
+   * schema 2: DL พื้นคิดจากความหนา: loads.slabT (ม.) × concrete + loads.finish (วัสดุปูผิว/ฝ้า กก./ตร.ม.)
+   *           พื้นแต่ละแผ่นกำหนด t, finish เองได้ (DL ของแผ่นยังกำหนดตรง ๆ ได้ สำหรับพื้นพิเศษ)
+   * (อนาคต: หลายชั้น จะแปลงไฟล์รุ่นก่อนให้อัตโนมัติใน normalizeModel) */
+  const SCHEMA = 2;
+  const DEFAULT_LOADS = { slabT: 0.10, finish: 0, LL: 200, wallWeight: 110, wallHeight: 3, concrete: 2400 };
+  /* DL ของพื้นแผ่นหนึ่ง: DL กำหนดเอง > ความหนา × คอนกรีต + วัสดุปูผิว */
+  function slabDL(s, loads) {
+    const has = v => v != null && v !== '';
+    const t = has(s.t) ? +s.t : loads.slabT, fin = has(s.finish) ? +s.finish : loads.finish;
+    if (has(s.DL)) return { DL: +s.DL, t, finish: fin, custom: true };
+    if (!has(t) && has(loads.DL)) return { DL: +loads.DL, t: NaN, finish: 0, custom: false };   // ข้อมูลรุ่นเก่าที่ยังไม่แปลง
+    return { DL: t * loads.concrete + (+fin || 0), t, finish: +fin || 0, custom: false };
+  }
 
   function defaultModel() {
     return {
@@ -47,10 +57,19 @@
     }).map(a => ({ n: str(a.n, '?'), v: num(a.v) }));
     const grid = { x: gridAxis(g.x, 'x'), y: gridAxis(g.y, 'y') };
     const loads = Object.assign({}, DEFAULT_LOADS);
-    const sl = src.loads && typeof src.loads === 'object' ? src.loads : {};
+    const sl = Object.assign({}, src.loads && typeof src.loads === 'object' ? src.loads : {});
+    // schema 1 -> 2: DL พื้นเดิม -> ความหนา + วัสดุปูผิว (ให้ได้ DL เท่าเดิม)
+    if (sl.slabT == null && sl.DL != null && fin(sl.DL) && num(sl.DL) >= 0) {
+      const gc = fin(sl.concrete) && num(sl.concrete) > 0 ? num(sl.concrete) : DEFAULT_LOADS.concrete, dl = num(sl.DL), t0 = DEFAULT_LOADS.slabT;
+      if (dl >= t0 * gc) { sl.slabT = t0; sl.finish = Math.round((dl - t0 * gc) * 100) / 100; }
+      else { sl.slabT = dl / gc; sl.finish = 0; }
+      if (Math.abs(dl - t0 * gc) > 1e-9)
+        notes.push(`DL พื้นเดิม ${dl} กก./ตร.ม. แปลงเป็น ความหนา ${+(sl.slabT * 100).toFixed(1)} ซม. + วัสดุปูผิว ${sl.finish} กก./ตร.ม. (DL เท่าเดิม) ควรตรวจความหนาพื้นจริง`);
+    }
+    delete sl.DL;
     Object.keys(DEFAULT_LOADS).forEach(k => {
       if (sl[k] == null) return;
-      if (fin(sl[k]) && num(sl[k]) >= 0) loads[k] = num(sl[k]);
+      if (fin(sl[k]) && (k === 'slabT' ? num(sl[k]) > 0 : num(sl[k]) >= 0)) loads[k] = num(sl[k]);
       else notes.push(`น้ำหนักบรรทุก ${k} = "${sl[k]}" ไม่ถูกต้อง ใช้ค่าตั้งต้น ${DEFAULT_LOADS[k]}`);
     });
     const beams = [], columns = [], slabs = [];
@@ -74,7 +93,8 @@
       o.type = o.type === 'precast' ? 'precast' : 'cast';
       if (o.type === 'precast') o.dir = o.dir === 'Y' ? 'Y' : 'X';
       if (o.span === '' || o.span == null) delete o.span; else { if (pos(o.span)) o.span = num(o.span); else { notes.push(`พื้น ${o.name}: ช่วงพาดไม่ถูกต้อง ใช้อัตโนมัติ`); delete o.span; } }
-      ['DL', 'LL'].forEach(k => { if (o[k] == null || o[k] === '') { delete o[k]; return; } if (fin(o[k]) && num(o[k]) >= 0) o[k] = num(o[k]); else { notes.push(`พื้น ${o.name}: ${k} ไม่ถูกต้อง ใช้ค่าทั่วไป`); delete o[k]; } });
+      if (o.t === '' || o.t == null) delete o.t; else if (pos(o.t)) o.t = num(o.t); else { notes.push(`พื้น ${o.name}: ความหนาไม่ถูกต้อง ใช้ค่าทั่วไป`); delete o.t; }
+      ['DL', 'LL', 'finish'].forEach(k => { if (o[k] == null || o[k] === '') { delete o[k]; return; } if (fin(o[k]) && num(o[k]) >= 0) o[k] = num(o[k]); else { notes.push(`พื้น ${o.name}: ${k} ไม่ถูกต้อง ใช้ค่าทั่วไป`); delete o[k]; } });
       slabs.push(o);
     });
     return { model: { meta, level, grid, loads, beams, columns, slabs }, notes };
@@ -174,7 +194,8 @@
     const x1 = Math.min(s.x1, s.x2), x2 = Math.max(s.x1, s.x2);
     const y1 = Math.min(s.y1, s.y2), y2 = Math.max(s.y1, s.y2);
     const lx = x2 - x1, ly = y2 - y1;
-    const w = (s.DL != null && s.DL !== '' ? +s.DL : loads.DL) + (s.LL != null && s.LL !== '' ? +s.LL : loads.LL);
+    const d = slabDL(s, loads), LLs = s.LL != null && s.LL !== '' ? +s.LL : loads.LL;
+    const w = d.DL + LLs;
     const V = (c, a, b, q) => ({ o: 'V', c, a, b, q });   // ขอบแนวตั้ง x=c ช่วง y=a..b
     const H = (c, a, b, q) => ({ o: 'H', c, a, b, q });
     let edges = [], kind = '';
@@ -198,13 +219,14 @@
         else edges = [V(x1, y1, y2, cs * w), V(x2, y1, y2, cs * w), H(y1, x1, x2, cl * w), H(y2, x1, x2, cl * w)];
       }
     }
-    return { edges, kind, w, lx, ly };
+    return { edges, kind, w, lx, ly, DL: d.DL, LL: LLs, t: d.t, finish: d.finish, customDL: d.custom };
   }
 
   /* ---------- วิเคราะห์ทั้งแบบ ---------- */
   function analyze(model) {
     const warnings = [];
     const L = Object.assign({}, DEFAULT_LOADS, model.loads || {});
+    if (model.loads && model.loads.slabT == null && model.loads.DL != null) L.slabT = null;   // ข้อมูลรุ่นเก่า (ยังไม่ผ่าน normalize): ใช้ DL เดิม
     // 0) รหัสซ้ำ
     const dupCheck = (arr, key, label) => {
       const seen = new Map();
@@ -387,6 +409,6 @@
     return pts;
   }
 
-  const api = { analyze, diagram, defaultModel, normalizeModel, slabEdges, solveBeam, near, EPS, SCHEMA };
+  const api = { analyze, diagram, defaultModel, normalizeModel, slabEdges, slabDL, solveBeam, near, EPS, SCHEMA };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BeamEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

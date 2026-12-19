@@ -90,9 +90,15 @@ function draw() {
     const x1 = Math.min(s.x1, s.x2), x2 = Math.max(s.x1, s.x2), y1 = Math.min(s.y1, s.y2), y2 = Math.max(s.y1, s.y2);
     const sel = S.sel && S.sel.t === 'slab' && S.sel.i === i;
     const cx = sx((x1 + x2) / 2), cy = sy((y1 + y2) / 2);
-    obstacles.push({ box: [cx - 22, cy - 16, cx + 22, cy + 20], w: 1 });   // ชื่อพื้น + ลูกศร
+    // ชื่อพื้น + ความหนา (หรือ DL ถ้ากำหนดเอง) ; ความหนาไม่เท่าค่าทั่วไปใช้สีเด่น
+    const d = E.slabDL(s, m.loads), tCm = +(d.t * 100).toFixed(1);
+    const sub = d.custom ? `DL ${fmt(d.DL)}*` : `${tCm} ซม.`;
+    const odd = d.custom || (s.t != null && Math.abs(s.t - m.loads.slabT) > 1e-9);
+    const nameW = textW(s.name || '', 12, 600), subW = textW(' · ' + sub, 11, odd ? 700 : 400), x0 = cx - (nameW + subW) / 2;
+    const hw = Math.max(22, (nameW + subW) / 2 + 2);
+    obstacles.push({ box: [cx - hw, cy - 16, cx + hw, cy + 20], w: 1 });   // ชื่อพื้น + ลูกศร
     o += `<g data-t="slab" data-i="${i}" style="cursor:pointer"><rect x="${sx(x1)}" y="${sy(y1)}" width="${(x2 - x1) * v.s}" height="${(y2 - y1) * v.s}" fill="${s.type === 'precast' ? '#fff4d6' : '#dff1ff'}" fill-opacity="${sel ? .95 : .6}" stroke="${sel ? '#e0a800' : '#d0d7df'}" stroke-width="${sel ? 2 : 1}"/>`;
-    o += `<text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="12" font-weight="600" fill="#6b5d2f">${esc(s.name || '')}</text>`;
+    o += `<text x="${x0}" y="${cy - 2}" font-size="12" font-weight="600" fill="#6b5d2f">${esc(s.name || '')}<tspan font-size="11" font-weight="${odd ? 700 : 400}" fill="${odd ? '#c0392b' : '#6b5d2f'}"> · ${esc(sub)}</tspan></text>`;
     if (s.type === 'precast') {
       const L = 18;
       if (s.dir === 'X') o += `<path d="M${cx - L} ${cy + 12} H${cx + L} M${cx - L + 5} ${cy + 8} L${cx - L} ${cy + 12} L${cx - L + 5} ${cy + 16} M${cx + L - 5} ${cy + 8} L${cx + L} ${cy + 12} L${cx + L - 5} ${cy + 16}" stroke="#8a6d1d" fill="none"/>`;
@@ -259,10 +265,12 @@ function renderGeneral() {
   const m = S.model, L = m.loads;
   let h = `<h3>ชื่อโครงการ</h3><div class="f"><label>ชื่อ</label><input id="g_name" type="text" value="${esc(m.meta.name)}"></div>`;
   h += `<h3>น้ำหนักบรรทุก (ค่าใช้งาน WSD ไม่คูณ load factor)</h3><div class="f">
-    ${field('DL พื้น (กก./ตร.ม.)', 'L_DL', L.DL, 'number', 1)}${field('LL พื้น (กก./ตร.ม.)', 'L_LL', L.LL, 'number', 1)}
+    ${field('ความหนาพื้น (ซม.)', 'L_slabT', +(L.slabT * 100).toFixed(2), 'number', 0.5)}${field('วัสดุปูผิว+ฝ้า (กก./ตร.ม.)', 'L_finish', L.finish, 'number', 1)}
+    <label>DL พื้น</label><div class="calc">${fmt(L.slabT, 3)} × ${fmt(L.concrete)} + ${fmt(L.finish)} = <b>${fmt(L.slabT * L.concrete + L.finish)}</b> กก./ตร.ม.</div>
+    ${field('LL พื้น (กก./ตร.ม.)', 'L_LL', L.LL, 'number', 1)}
     ${field('น้ำหนักผนัง (กก./ตร.ม.)', 'L_wallWeight', L.wallWeight, 'number', 1)}${field('ความสูงผนัง (ม.)', 'L_wallHeight', L.wallHeight, 'number', 0.1)}
     ${field('คอนกรีต (กก./ลบ.ม.)', 'L_concrete', L.concrete, 'number', 10)}</div>
-    <p class="note">ทุกคานมีผนังตามความสูงนี้ (ปิดเป็นรายคานได้ในแท็บ “รายการที่เลือก”) น้ำหนักตัวคานคิดจาก b×h×หน่วยน้ำหนักคอนกรีต</p>`;
+    <p class="note">ความหนาพื้นนี้เป็นค่าตั้งต้นของพื้นทุกแผ่น พื้นที่หนาต่างไปกำหนดเป็นรายแผ่นในแท็บ “รายการที่เลือก” (ในผังแสดงความหนาข้างชื่อพื้น สีแดง = ไม่เท่าค่าตั้งต้น)<br>ทุกคานมีผนังตามความสูงนี้ (ปิดเป็นรายคานได้ในแท็บ “รายการที่เลือก”) น้ำหนักตัวคานคิดจาก b×h×หน่วยน้ำหนักคอนกรีต</p>`;
   h += `<h3>แนวกริด</h3><div class="note">แนวตั้ง (เลขบนสุด) ระยะ x จากแนวแรก</div>`;
   m.grid.x.forEach((g, i) => { h += `<div class="gridrow"><input data-gx="${i}" data-k="n" type="text" value="${esc(g.n)}"><input data-gx="${i}" data-k="v" type="number" step="0.01" value="${g.v}"><button data-gxdel="${i}">×</button></div>`; });
   h += `<button id="addGx">+ แนวกริดเลข</button><div class="note" style="margin-top:8px">แนวนอน (ตัวอักษรด้านข้าง) ระยะ y</div>`;
@@ -271,7 +279,8 @@ function renderGeneral() {
     <p class="note">แนวกริดใช้เป็นเส้นอ้างอิงและจุด snap เท่านั้น ตำแหน่งคาน/เสาใช้พิกัดจริง (ม.) ของตัวเอง</p>`;
   $('#tab-general').innerHTML = h;
   const num = (id, key) => { const e = $('#' + id); e.onchange = () => { const v = readNum(e, S.model.loads[key], { min0: true }); if (v == null) return; snapshot(); S.model.loads[key] = v; commit(); }; };
-  ['DL', 'LL', 'wallWeight', 'wallHeight', 'concrete'].forEach(k => num('L_' + k, k));
+  ['finish', 'LL', 'wallWeight', 'wallHeight', 'concrete'].forEach(k => num('L_' + k, k));
+  $('#L_slabT').onchange = e => { const v = readNum(e.target, null, { pos: true }); if (v == null) return; snapshot(); S.model.loads.slabT = v / 100; commit(); };
   $('#g_name').onchange = e => { snapshot(); S.model.meta.name = e.target.value; commit(); };
   document.querySelectorAll('[data-gx],[data-gy]').forEach(inp => {
     inp.onchange = () => {
@@ -342,9 +351,13 @@ function renderProps() {
       <label>ทิศพาดแผ่น</label><select id="p_dir" ${s.type !== 'precast' ? 'disabled' : ''}><option value="X" ${s.dir === 'X' ? 'selected' : ''}>พาดซ้าย–ขวา (ลงคานแนวตั้ง)</option><option value="Y" ${s.dir === 'Y' ? 'selected' : ''}>พาดบน–ล่าง (ลงคานแนวนอน)</option></select>
       ${field('x มุม 1', 'p_x1', s.x1)}${field('y มุม 1', 'p_y1', s.y1)}${field('x มุม 2', 'p_x2', s.x2)}${field('y มุม 2', 'p_y2', s.y2)}
       ${field('ช่วงพาด L (ม.) ว่าง=อัตโนมัติ', 'p_span', s.span ?? '')}
-      ${field('DL เฉพาะพื้นนี้ (ว่าง=ค่าทั่วไป)', 'p_DL', s.DL ?? '', 'number', 1)}${field('LL เฉพาะพื้นนี้', 'p_LL', s.LL ?? '', 'number', 1)}</div>
+      ${field(`ความหนา (ซม.) ว่าง=${+(m.loads.slabT * 100).toFixed(2)}`, 'p_t', s.t != null ? +(s.t * 100).toFixed(2) : '', 'number', 0.5)}
+      ${field(`วัสดุปูผิว+ฝ้า ว่าง=${fmt(m.loads.finish)}`, 'p_finish', s.finish ?? '', 'number', 1)}
+      ${field('LL เฉพาะพื้นนี้ (ว่าง=ค่าทั่วไป)', 'p_LL', s.LL ?? '', 'number', 1)}
+      ${field('DL กำหนดเอง (ว่าง=คิดจากความหนา)', 'p_DL', s.DL ?? '', 'number', 1)}</div>
+      <p class="note">DL กำหนดเอง ใช้กับพื้นพิเศษ เช่น แผ่นพื้นกลวง (hollow core) ที่น้ำหนักไม่เท่าความหนา×คอนกรีต ถ้ากรอก จะไม่ใช้ความหนาคิด DL</p>
       <p class="note">ช่วงพาดของแผ่นสำเร็จรูป = ระยะระหว่างศูนย์กลางคาน ปล่อยว่างจะใช้ขนาดมิติของพื้น แต่ละคานรับ w·L/2 หล่อในที่: สองทางใช้สามเหลี่ยม/คางหมู ถ้า ly/lx ≥ 2 ใช้ทางเดียว</p>`;
-    if (info) h += `<div class="ok">${esc(info.kind)} | w = ${fmt(info.w)} กก./ตร.ม.</div>`;
+    if (info) h += `<div class="ok">${esc(info.kind)}<br>DL = ${info.customDL ? `${fmt(info.DL)} (กำหนดเอง)` : `${fmt(info.t, 3)} × ${fmt(m.loads.concrete)} + ${fmt(info.finish)} = ${fmt(info.DL)}`} ; LL = ${fmt(info.LL)} ; w = <b>${fmt(info.w)}</b> กก./ตร.ม.</div>`;
     el.innerHTML = h;
     const bind = (id, k, kind, opt) => { $('#' + id).onchange = e => {
       let v = e.target.value;
@@ -352,7 +365,8 @@ function renderProps() {
       else if (kind === 'o') { v = readNum(e.target, s[k], Object.assign({ blank: true }, opt)); if (v === null) return; }
       snapshot(); if (v === undefined) delete s[k]; else s[k] = v; commit(); }; };
     bindId('p_name', s, m.slabs, 'name', 'พื้น'); bind('p_type', 'type'); bind('p_dir', 'dir'); bind('p_x1', 'x1', 'n'); bind('p_y1', 'y1', 'n'); bind('p_x2', 'x2', 'n'); bind('p_y2', 'y2', 'n');
-    bind('p_span', 'span', 'o', { pos: true }); bind('p_DL', 'DL', 'o', { min0: true }); bind('p_LL', 'LL', 'o', { min0: true });
+    bind('p_span', 'span', 'o', { pos: true }); bind('p_DL', 'DL', 'o', { min0: true }); bind('p_finish', 'finish', 'o', { min0: true });
+    $('#p_t').onchange = e => { const v = readNum(e.target, null, { blank: true, pos: true }); if (v === null) return; snapshot(); if (v === undefined) delete s.t; else s.t = v / 100; commit(); }; bind('p_LL', 'LL', 'o', { min0: true });
   }
   const bb = document.createElement('div'); bb.style.marginTop = '10px';
   bb.innerHTML = '<button id="p_del">ลบรายการนี้</button>'; el.appendChild(bb); $('#p_del').onclick = delSel;
@@ -414,9 +428,10 @@ function renderResults() {
   h += `<h3>รายคาน</h3><table><tr><th class="l">คาน</th><th>กลุ่ม</th><th>ยาว</th><th>w สูงสุด</th><th>M+</th><th>M−</th><th>V</th></tr>`;
   r.beams.forEach(b => { h += `<tr class="clk ${selBeam && selBeam.id === b.id ? 'sel' : ''}" data-beam="${esc(b.id)}"><td class="l">${esc(b.id)}</td><td>${esc(b.group)}</td><td>${fmt(b.s1 - b.s0, 2)}</td><td>${fmt(b.wMax)}</td><td>${fmt(b.mp)}</td><td>${fmt(b.mn)}</td><td>${fmt(b.v)}</td></tr>`; });
   h += '</table>';
-  h += `<h3>น้ำหนักจากพื้น</h3><table><tr><th class="l">พื้น</th><th class="l">การถ่ายน้ำหนัก</th><th>ลงคาน (กก.)</th></tr>`;
-  r.slabs.forEach(s => { h += `<tr><td class="l">${esc(s.slab.name)}</td><td class="l" style="font-size:11.5px">${esc(s.kind)}</td><td>${fmt(s.assigned)}</td></tr>`; });
-  h += '</table><div class="note">สมมติฐาน: คานต่อเนื่อง EI คงที่ ฐานรองรับแนวดิ่งแข็ง บรรทุกเต็มทุกช่วง (ไม่สลับ LL) ไม่คิดแรงบิดจากคานยื่น</div>';
+  h += `<h3>น้ำหนักจากพื้น</h3><table><tr><th class="l">พื้น</th><th>หนา (ซม.)</th><th>DL</th><th>LL</th><th class="l">การถ่ายน้ำหนัก</th><th>ลงคาน (กก.)</th></tr>`;
+  r.slabs.forEach(s => { h += `<tr><td class="l">${esc(s.slab.name)}</td><td>${s.customDL ? '-' : fmt(s.t * 100, 1)}</td><td>${fmt(s.DL)}${s.customDL ? '*' : ''}</td><td>${fmt(s.LL)}</td><td class="l" style="font-size:11.5px">${esc(s.kind)}</td><td>${fmt(s.assigned)}</td></tr>`; });
+  h += '</table><div class="note">DL, LL หน่วย กก./ตร.ม. ; * = DL กำหนดเอง</div>';
+  h += '<div class="note">สมมติฐาน: คานต่อเนื่อง EI คงที่ ฐานรองรับแนวดิ่งแข็ง บรรทุกเต็มทุกช่วง (ไม่สลับ LL) ไม่คิดแรงบิดจากคานยื่น</div>';
   el.innerHTML = h;
   el.querySelectorAll('[data-beam]').forEach(tr => tr.onclick = () => { const i = S.model.beams.findIndex(b => b.id === tr.dataset.beam); if (i >= 0) { S.sel = { t: 'beam', i }; update(); } });
   el.querySelectorAll('[data-col]').forEach(tr => tr.onclick = () => { const i = S.model.columns.findIndex(b => b.id === tr.dataset.col); if (i >= 0) { S.sel = { t: 'col', i }; update(); } });
@@ -429,7 +444,7 @@ const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</
 <li>ผังวาดคานกว้างตามขนาด b จริง และเสาตามขนาดจริง เลือก <b>สีคาน</b> ที่แถบเครื่องมือ: ตามกลุ่ม หรือตามขนาด b×h (ดูคำอธิบายสีที่มุมขวาบนของผัง)</li>
 <li>ปุ่ม <b>แสดงค่า</b> ที่แถบเครื่องมือเปิด/ปิดค่าบนผังทีละอย่าง: แรงเสา (กก.), M+ และ M− (กก.·ม.), V แรงเฉือนสูงสุด (กก.), w น้ำหนักแผ่สูงสุดบนคาน (กก./ม.) ปุ่ม “ซ่อนทั้งหมด” ปิดทุกค่า</li>
 <li>ป้ายชื่อและตัวเลขในผังจัดวางอัตโนมัติไม่ให้ซ้อนกัน ถ้าที่ไม่พอจะซ่อนค่าแรงบางคาน (มีแจ้งที่มุมซ้ายบน) ซูมเข้าเพื่อดู หรือดูครบในแท็บ “ผลลัพธ์”</li>
-<li>กด <b>+ พื้น</b> แล้วคลิกมุมสองมุม เลือกชนิดพื้นและทิศพาดที่แท็บ “รายการที่เลือก” <i>ทิศพาดคือทิศที่แผ่นสำเร็จรูปวางพาด</i></li>
+<li>กด <b>+ พื้น</b> แล้วคลิกมุมสองมุม เลือกชนิดพื้นและทิศพาดที่แท็บ “รายการที่เลือก” <i>ทิศพาดคือทิศที่แผ่นสำเร็จรูปวางพาด</i> กำหนดความหนาพื้นตั้งต้นในแท็บ “ข้อมูลทั่วไป” และแก้เป็นรายแผ่นได้ DL = ความหนา × คอนกรีต + วัสดุปูผิว/ฝ้า</li>
 <li>ดูผลที่แท็บ “ผลลัพธ์” คลิกคานเพื่อดูแผนภาพ M, V</li></ol>
 <h3>หลักการคำนวณ</h3><ul>
 <li>พื้นสำเร็จรูป: คานที่รับปลายแผ่นแต่ละข้างได้ w·L/2 คานที่ขนานทิศพาดไม่ได้รับ</li>
