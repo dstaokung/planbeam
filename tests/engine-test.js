@@ -105,5 +105,33 @@ const G = (r, name) => r.groups[name];
   ok('รหัสซ้ำ แรงแยกกัน', r.columns.length === 2 && r.columns.every(c => Math.abs(c.R - 2000) < 1));
 }
 
+// 12) normalizeModel: ไฟล์รุ่นแรก (ไม่มี schema/level/grid) และข้อมูลเสีย
+{
+  const { model: m, notes } = E.normalizeModel({ meta: { name: 'old' }, loads: { DL: '300', LL: 'abc' },
+    beams: [{ id: 'B1', x1: 0, y1: 0, x2: '4', y2: 0, b: 0, h: -1 }, { id: 'B2', x1: 0, y1: 0 }],
+    columns: [{ id: 'C1', x: 0, y: 0 }, { x: 'x', y: 1 }], slabs: [{ name: 'S1', type: 'precast', x1: 0, y1: 0, x2: 4, y2: 3, span: '', DL: '' }] });
+  ok('normalize schema', m.meta.schema === E.SCHEMA); ok('normalize level', m.level && m.level.z === 0);
+  ok('normalize grid', Array.isArray(m.grid.x) && Array.isArray(m.grid.y));
+  ok('normalize loads', m.loads.DL === 300 && m.loads.LL === 200 && m.loads.concrete === 2400);
+  ok('normalize คานพิกัดไม่ครบถูกตัด', m.beams.length === 1 && m.beams[0].x2 === 4);
+  ok('normalize b,h เสียถูกลบ', m.beams[0].b === undefined && m.beams[0].h === undefined);
+  ok('normalize เสาเสียถูกตัด', m.columns.length === 1);
+  ok('normalize พื้น dir/ค่าว่าง', m.slabs[0].dir === 'X' && !('span' in m.slabs[0]) && !('DL' in m.slabs[0]));
+  ok('normalize มีหมายเหตุ', notes.length >= 4);
+  let threw = false; try { E.normalizeModel({ foo: 1 }); } catch (e) { threw = true; } ok('normalize ไม่ใช่ไฟล์ -> error', threw);
+  threw = false; try { E.normalizeModel([1, 2]); } catch (e) { threw = true; } ok('normalize array -> error', threw);
+  // ตัวอย่างผ่าน normalize แล้วผลเท่าเดิม
+  const ex = require('../examples/ground-floor.json');
+  const a = E.analyze(ex), b = E.analyze(E.normalizeModel(ex).model);
+  ok('normalize ตัวอย่าง ไม่มีหมายเหตุ', E.normalizeModel(ex).notes.length === 0);
+  eq('normalize ตัวอย่าง แรงรวมเท่าเดิม', b.totalReact, a.totalReact, 1e-6);
+}
+
+// 13) ขนาดคานติดลบที่หลุดเข้ามา -> เตือนและใช้ค่าตั้งต้น
+{
+  const r = E.analyze(model({ beams: [beam('B1', 0, 0, 4, 0, 1000, { b: -0.2, h: 0.4 })], columns: [col('C1', 0, 0), col('C2', 4, 0)] }));
+  ok('ขนาดคานติดลบ เตือน', r.warnings.some(w => w.includes('หน้าตัด')));
+}
+
 console.log(fail ? `FAIL engine-test: ผิด ${fail} จาก ${pass + fail}` : `OK engine-test: ผ่าน ${pass} รายการ`);
 if (fail) process.exitCode = 1;

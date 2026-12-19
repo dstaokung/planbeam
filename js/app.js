@@ -120,6 +120,24 @@ function draw() {
 }
 
 /* ---------- แผงด้านขวา ---------- */
+/* อ่านตัวเลขจากช่องกรอก: ไม่ถูกต้อง -> แจ้งเตือน คืนค่าเดิมในช่อง และคืน null (old ไม่ได้ใช้แล้ว เก็บไว้อ่านง่าย)
+ * opt.pos = ต้องมากกว่า 0, opt.min0 = ห้ามติดลบ, opt.blank = ยอมให้ว่าง (คืน undefined) */
+function readNum(inp, old, opt = {}) {
+  const t = inp.value.trim();
+  if (t === '' && opt.blank) return undefined;
+  const v = +t; let msg = null;
+  if (t === '' || !Number.isFinite(v)) msg = 'กรุณากรอกตัวเลข';
+  else if (opt.pos && v <= 0) msg = 'ค่านี้ต้องมากกว่า 0';
+  else if (opt.min0 && v < 0) msg = 'ค่านี้ต้องไม่ติดลบ';
+  if (msg) { alert(msg); inp.value = inp.defaultValue; return null; }   // คืนค่าที่แสดงอยู่ก่อนแก้
+  return v;
+}
+/* รับข้อมูลโครงการจากภายนอก (ไฟล์/ตัวอย่าง) ผ่านตัวตรวจ แล้วแจ้งรายการที่ถูกแก้ */
+function loadModel(raw, label) {
+  const { model, notes } = E.normalizeModel(raw);
+  snapshot(); S.model = model; S.sel = null; commit(); fit();
+  if (notes.length) alert(`${label}: ปรับข้อมูลบางส่วนให้ใช้ได้\n- ` + notes.slice(0, 15).join('\n- ') + (notes.length > 15 ? `\n(และอีก ${notes.length - 15} รายการ)` : ''));
+}
 function field(label, id, val, type = 'number', step = '0.01') {
   return `<label>${label}</label><input id="${id}" type="${type}" ${type === 'number' ? `step="${step}"` : ''} value="${esc(val ?? '')}">`;
 }
@@ -138,14 +156,15 @@ function renderGeneral() {
   h += `<button id="addGy">+ แนวกริดตัวอักษร</button>
     <p class="note">แนวกริดใช้เป็นเส้นอ้างอิงและจุด snap เท่านั้น ตำแหน่งคาน/เสาใช้พิกัดจริง (ม.) ของตัวเอง</p>`;
   $('#tab-general').innerHTML = h;
-  const num = (id, key) => { const e = $('#' + id); e.onchange = () => { snapshot(); S.model.loads[key] = +e.value; commit(); }; };
+  const num = (id, key) => { const e = $('#' + id); e.onchange = () => { const v = readNum(e, S.model.loads[key], { min0: true }); if (v == null) return; snapshot(); S.model.loads[key] = v; commit(); }; };
   ['DL', 'LL', 'wallWeight', 'wallHeight', 'concrete'].forEach(k => num('L_' + k, k));
   $('#g_name').onchange = e => { snapshot(); S.model.meta.name = e.target.value; commit(); };
   document.querySelectorAll('[data-gx],[data-gy]').forEach(inp => {
     inp.onchange = () => {
-      snapshot();
       const isX = inp.dataset.gx != null, i = +(isX ? inp.dataset.gx : inp.dataset.gy), arr = isX ? S.model.grid.x : S.model.grid.y;
-      arr[i][inp.dataset.k] = inp.dataset.k === 'v' ? +inp.value : inp.value; commit();
+      let v = inp.value;
+      if (inp.dataset.k === 'v') { v = readNum(inp, arr[i].v); if (v == null) return; }
+      snapshot(); arr[i][inp.dataset.k] = v; commit();
     };
   });
   document.querySelectorAll('[data-gxdel]').forEach(b => b.onclick = () => { snapshot(); S.model.grid.x.splice(+b.dataset.gxdel, 1); commit(); });
@@ -178,9 +197,11 @@ function renderProps() {
       <p class="note">คานต่อเนื่องคือคานที่อยู่แนวเดียวกันและต่อชนปลายกัน ชื่อกลุ่มต่างกันได้ (ใช้แยกขนาดเหล็กเสริม) ระบบจะคำนวณเป็นคานต่อเนื่องเส้นเดียว แล้วสรุปค่าสูงสุดตามกลุ่ม</p>
       <button id="p_split">แบ่งคานตรงกลาง</button>`;
     el.innerHTML = h;
-    const bind = (id, k, num) => { $('#' + id).onchange = e => { snapshot(); b[k] = num ? +e.target.value : e.target.value; commit(); }; };
+    const bind = (id, k, num, opt) => { $('#' + id).onchange = e => {
+      let v = e.target.value; if (num) { v = readNum(e.target, b[k], opt); if (v == null) return; }
+      snapshot(); b[k] = v; commit(); }; };
     bindId('p_id', b, m.beams, 'id', 'คาน'); bind('p_group', 'group'); bind('p_x1', 'x1', 1); bind('p_y1', 'y1', 1); bind('p_x2', 'x2', 1); bind('p_y2', 'y2', 1);
-    bind('p_b', 'b', 1); bind('p_h', 'h', 1); bind('p_extra', 'extraUDL', 1);
+    bind('p_b', 'b', 1, { pos: true }); bind('p_h', 'h', 1, { pos: true }); bind('p_extra', 'extraUDL', 1);
     $('#p_wall').onchange = e => { snapshot(); b.wall = e.target.checked; commit(); };
     $('#p_split').onclick = () => {
       snapshot(); const mx = r2((b.x1 + b.x2) / 2), my = r2((b.y1 + b.y2) / 2);
@@ -194,7 +215,7 @@ function renderProps() {
     const cr = S.res && S.res.columns.find(q => q.col === c || q.col.id === c.id);
     if (cr) { h += `<h3>แรงปฏิกิริยา</h3><div class="big">${fmt(cr.R)} กก.</div><table><tr><th class="l">จากแนวคาน</th><th>กก.</th></tr>${cr.parts.map(p => `<tr><td class="l">${esc(p.line)}</td><td>${fmt(p.R)}</td></tr>`).join('')}</table>`; }
     el.innerHTML = h;
-    const bind = (id, k, num) => { $('#' + id).onchange = e => { snapshot(); c[k] = num ? +e.target.value : e.target.value; commit(); }; };
+    const bind = (id, k) => { $('#' + id).onchange = e => { const v = readNum(e.target, c[k]); if (v == null) return; snapshot(); c[k] = v; commit(); }; };
     bindId('p_id', c, m.columns, 'id', 'เสา'); bind('p_x', 'x', 1); bind('p_y', 'y', 1);
   } else if (sel.t === 'slab') {
     const s = m.slabs[sel.i]; if (!s) { S.sel = null; return renderProps(); }
@@ -209,9 +230,13 @@ function renderProps() {
       <p class="note">ช่วงพาดของแผ่นสำเร็จรูป = ระยะระหว่างศูนย์กลางคาน ปล่อยว่างจะใช้ขนาดมิติของพื้น แต่ละคานรับ w·L/2 หล่อในที่: สองทางใช้สามเหลี่ยม/คางหมู ถ้า ly/lx ≥ 2 ใช้ทางเดียว</p>`;
     if (info) h += `<div class="ok">${esc(info.kind)} | w = ${fmt(info.w)} กก./ตร.ม.</div>`;
     el.innerHTML = h;
-    const bind = (id, k, kind) => { $('#' + id).onchange = e => { snapshot(); const v = e.target.value; s[k] = kind === 'n' ? +v : kind === 'o' ? (v === '' ? undefined : +v) : v; commit(); }; };
+    const bind = (id, k, kind, opt) => { $('#' + id).onchange = e => {
+      let v = e.target.value;
+      if (kind === 'n') { v = readNum(e.target, s[k]); if (v == null) return; }
+      else if (kind === 'o') { v = readNum(e.target, s[k], Object.assign({ blank: true }, opt)); if (v === null) return; }
+      snapshot(); if (v === undefined) delete s[k]; else s[k] = v; commit(); }; };
     bindId('p_name', s, m.slabs, 'name', 'พื้น'); bind('p_type', 'type'); bind('p_dir', 'dir'); bind('p_x1', 'x1', 'n'); bind('p_y1', 'y1', 'n'); bind('p_x2', 'x2', 'n'); bind('p_y2', 'y2', 'n');
-    bind('p_span', 'span', 'o'); bind('p_DL', 'DL', 'o'); bind('p_LL', 'LL', 'o');
+    bind('p_span', 'span', 'o', { pos: true }); bind('p_DL', 'DL', 'o', { min0: true }); bind('p_LL', 'LL', 'o', { min0: true });
   }
   const bb = document.createElement('div'); bb.style.marginTop = '10px';
   bb.innerHTML = '<button id="p_del">ลบรายการนี้</button>'; el.appendChild(bb); $('#p_del').onclick = delSel;
@@ -379,15 +404,19 @@ function wire() {
   ['optShowR', 'optShowM'].forEach(id => $('#' + id).onchange = draw);
   $('#btnExample').onclick = async () => {
     try {
-      const r = await fetch('examples/ground-floor.json'); const j = await r.json(); snapshot(); S.model = j; S.sel = null; commit(); fit(); setTab('results');
+      const r = await fetch('examples/ground-floor.json'); const j = await r.json(); loadModel(j, 'ตัวอย่าง'); setTab('results');
     } catch (err) { alert('โหลดไฟล์ตัวอย่างไม่ได้ (ถ้าเปิดไฟล์โดยตรงจากดิสก์ ให้ใช้ปุ่ม “เปิด .json” เลือก examples/ground-floor.json หรือเปิดผ่านเว็บเซิร์ฟเวอร์/GitHub Pages)'); }
   };
   $('#btnNew').onclick = () => { if (!confirm('เริ่มโครงการใหม่? (ข้อมูลปัจจุบันย้อนกลับได้ด้วยปุ่มย้อนกลับ)')) return; snapshot(); const m = E.defaultModel(); m.grid.x = [{ n: '1', v: 0 }, { n: '2', v: 4 }]; m.grid.y = [{ n: 'A', v: 0 }, { n: 'B', v: 4 }]; S.model = m; S.sel = null; commit(); fit(); };
-  $('#btnSave').onclick = () => download((S.model.meta.name || 'beam-plan') + '.json', JSON.stringify({ ...S.model, meta: { ...S.model.meta, appVersion: VER.version } }, null, 1), 'application/json');
+  $('#btnSave').onclick = () => download((S.model.meta.name || 'beam-plan') + '.json', JSON.stringify({ ...S.model, meta: { ...S.model.meta, schema: E.SCHEMA, appVersion: VER.version } }, null, 1), 'application/json');
   $('#btnLoad').onclick = () => $('#fileIn').click();
   $('#fileIn').onchange = e => {
     const f = e.target.files[0]; if (!f) return; const rd = new FileReader();
-    rd.onload = () => { try { const j = JSON.parse(rd.result); if (!j.beams || !j.columns || !j.slabs) throw 0; j.meta = j.meta || { name: f.name }; j.grid = j.grid || { x: [], y: [] }; j.loads = Object.assign(E.defaultModel().loads, j.loads); snapshot(); S.model = j; S.sel = null; commit(); fit(); } catch (x) { alert('ไฟล์ไม่ถูกต้อง'); } };
+    rd.onload = () => {
+      let j; try { j = JSON.parse(rd.result); } catch (x) { alert('เปิดไฟล์ไม่ได้: ไม่ใช่ไฟล์ .json ที่ถูกต้อง'); return; }
+      if (j && typeof j === 'object' && !(j.meta && j.meta.name)) { j.meta = Object.assign({}, j.meta, { name: f.name.replace(/\.json$/i, '') }); }
+      try { loadModel(j, 'ไฟล์ ' + f.name); } catch (x) { alert('เปิดไฟล์ไม่ได้: ' + x.message); }
+    };
     rd.readAsText(f); e.target.value = '';
   };
   $('#btnCsv').onclick = exportCsv;
@@ -426,7 +455,7 @@ function exportCsv() {
 }
 
 function init() {
-  try { const t = localStorage.getItem('planBeam.model'); if (t) { const j = JSON.parse(t); if (j && j.beams) S.model = j; } } catch (e) {}
+  try { const t = localStorage.getItem('planBeam.model'); if (t) S.model = E.normalizeModel(JSON.parse(t)).model; } catch (e) { S.model = E.defaultModel(); }   // ข้อมูลค้างในเบราว์เซอร์เสีย -> เริ่มใหม่
   const ve = $('#appVer'); ve.textContent = 'v' + VER.version; ve.title = 'อัปเดตล่าสุด ' + VER.date;
   document.title += ' (v' + VER.version + ')';
   wire(); setTab('general'); update(); fit();

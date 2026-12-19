@@ -9,13 +9,73 @@
   const E_CONC = 2.4e9;             // kg/m2 (ค่าสัมพัทธ์ ไม่มีผลต่อแรงเมื่อใช้หน้าตัดเท่ากัน)
   const near = (a, b, t = EPS) => Math.abs(a - b) <= t;
 
+  /* รุ่นของโครงสร้างข้อมูลในไฟล์ .json (ไม่ใช่เวอร์ชันโปรแกรม)
+   * schema 1: ชั้นเดียว { meta, level, grid, loads, beams, columns, slabs }
+   * (อนาคต: schema 2 หลายชั้น จะแปลงไฟล์ schema 1 ให้อัตโนมัติใน normalizeModel) */
+  const SCHEMA = 1;
+  const DEFAULT_LOADS = { DL: 240, LL: 200, wallWeight: 110, wallHeight: 3, concrete: 2400 };
+
   function defaultModel() {
     return {
-      meta: { name: 'โครงการใหม่' },
+      meta: { name: 'โครงการใหม่', schema: SCHEMA },
+      level: { name: 'ชั้น 1', z: 0 },
       grid: { x: [], y: [] },
-      loads: { DL: 240, LL: 200, wallWeight: 110, wallHeight: 3, concrete: 2400 },
+      loads: Object.assign({}, DEFAULT_LOADS),
       beams: [], columns: [], slabs: []
     };
+  }
+
+  /* ตรวจ/แปลงข้อมูลที่อ่านจากไฟล์หรือ localStorage ให้อยู่ในรูปที่โปรแกรมใช้ได้
+   * คืน { model, notes } ; notes = รายการที่แก้/ตัดทิ้ง ; โยน Error ถ้าไม่ใช่ไฟล์ของโปรแกรมนี้ */
+  function normalizeModel(src) {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) throw new Error('ไม่ใช่ข้อมูลโครงการ PlanBeam');
+    if (!Array.isArray(src.beams) && !Array.isArray(src.columns) && !Array.isArray(src.slabs)) throw new Error('ไม่พบรายการคาน/เสา/พื้นในไฟล์');
+    const notes = [];
+    const num = v => (v === '' || v == null || typeof v === 'boolean') ? NaN : +v;
+    const fin = v => Number.isFinite(num(v));
+    const pos = v => fin(v) && num(v) > 0;
+    const str = (v, d) => (v == null || v === '') ? d : String(v);
+    const meta = Object.assign({}, src.meta && typeof src.meta === 'object' ? src.meta : {});
+    const schema = fin(meta.schema) ? num(meta.schema) : 1;   // ไฟล์รุ่นแรกไม่มี schema = 1
+    if (schema > SCHEMA) notes.push(`ไฟล์นี้บันทึกจากโปรแกรมรุ่นใหม่กว่า (schema ${schema}) ข้อมูลบางส่วนอาจไม่ถูกอ่าน`);
+    meta.name = str(meta.name, 'โครงการ'); meta.schema = SCHEMA;
+    const lv = src.level && typeof src.level === 'object' ? src.level : {};
+    const level = { name: str(lv.name, 'ชั้น 1'), z: fin(lv.z) ? num(lv.z) : 0 };
+    const g = src.grid && typeof src.grid === 'object' ? src.grid : {};
+    const gridAxis = (arr, ax) => (Array.isArray(arr) ? arr : []).filter(a => {
+      if (a && fin(a.v)) return true; notes.push(`ตัดแนวกริด ${ax} ที่ไม่มีระยะ`); return false;
+    }).map(a => ({ n: str(a.n, '?'), v: num(a.v) }));
+    const grid = { x: gridAxis(g.x, 'x'), y: gridAxis(g.y, 'y') };
+    const loads = Object.assign({}, DEFAULT_LOADS);
+    const sl = src.loads && typeof src.loads === 'object' ? src.loads : {};
+    Object.keys(DEFAULT_LOADS).forEach(k => {
+      if (sl[k] == null) return;
+      if (fin(sl[k]) && num(sl[k]) >= 0) loads[k] = num(sl[k]);
+      else notes.push(`น้ำหนักบรรทุก ${k} = "${sl[k]}" ไม่ถูกต้อง ใช้ค่าตั้งต้น ${DEFAULT_LOADS[k]}`);
+    });
+    const beams = [], columns = [], slabs = [];
+    (Array.isArray(src.beams) ? src.beams : []).forEach((b, i) => {
+      if (!b || !['x1', 'y1', 'x2', 'y2'].every(k => fin(b[k]))) { notes.push(`ตัดคานลำดับที่ ${i + 1} (${b && b.id || 'ไม่มีรหัส'}): พิกัดไม่ครบ`); return; }
+      const o = Object.assign({}, b, { id: str(b.id, 'B' + (i + 1)), group: str(b.group, '-'), x1: num(b.x1), y1: num(b.y1), x2: num(b.x2), y2: num(b.y2) });
+      ['b', 'h'].forEach(k => { if (o[k] == null) return; if (pos(o[k])) o[k] = num(o[k]); else { notes.push(`คาน ${o.id}: ${k} = "${o[k]}" ไม่ถูกต้อง ใช้ค่าตั้งต้น`); delete o[k]; } });
+      if (o.extraUDL != null) { if (fin(o.extraUDL)) o.extraUDL = num(o.extraUDL); else { notes.push(`คาน ${o.id}: น้ำหนักเพิ่มไม่ถูกต้อง ใช้ 0`); delete o.extraUDL; } }
+      beams.push(o);
+    });
+    (Array.isArray(src.columns) ? src.columns : []).forEach((c, i) => {
+      if (!c || !fin(c.x) || !fin(c.y)) { notes.push(`ตัดเสาลำดับที่ ${i + 1} (${c && c.id || 'ไม่มีรหัส'}): พิกัดไม่ครบ`); return; }
+      columns.push(Object.assign({}, c, { id: str(c.id, 'C' + (i + 1)), x: num(c.x), y: num(c.y) }));
+    });
+    (Array.isArray(src.slabs) ? src.slabs : []).forEach((s, i) => {
+      const nm = s && (s.name || s.id) || 'พื้นลำดับที่ ' + (i + 1);
+      if (!s || !['x1', 'y1', 'x2', 'y2'].every(k => fin(s[k]))) { notes.push(`ตัดพื้น ${nm}: พิกัดไม่ครบ`); return; }
+      const o = Object.assign({}, s, { name: str(s.name, str(s.id, 'G' + (i + 1))), x1: num(s.x1), y1: num(s.y1), x2: num(s.x2), y2: num(s.y2) });
+      o.type = o.type === 'precast' ? 'precast' : 'cast';
+      if (o.type === 'precast') o.dir = o.dir === 'Y' ? 'Y' : 'X';
+      if (o.span === '' || o.span == null) delete o.span; else { if (pos(o.span)) o.span = num(o.span); else { notes.push(`พื้น ${o.name}: ช่วงพาดไม่ถูกต้อง ใช้อัตโนมัติ`); delete o.span; } }
+      ['DL', 'LL'].forEach(k => { if (o[k] == null || o[k] === '') { delete o[k]; return; } if (fin(o[k]) && num(o[k]) >= 0) o[k] = num(o[k]); else { notes.push(`พื้น ${o.name}: ${k} ไม่ถูกต้อง ใช้ค่าทั่วไป`); delete o[k]; } });
+      slabs.push(o);
+    });
+    return { model: { meta, level, grid, loads, beams, columns, slabs }, notes };
   }
 
   /* ---------- ตัวช่วยเชิงเส้น ---------- */
@@ -142,7 +202,7 @@
   /* ---------- วิเคราะห์ทั้งแบบ ---------- */
   function analyze(model) {
     const warnings = [];
-    const L = Object.assign({ DL: 240, LL: 200, wallWeight: 110, wallHeight: 3, concrete: 2400 }, model.loads || {});
+    const L = Object.assign({}, DEFAULT_LOADS, model.loads || {});
     // 0) รหัสซ้ำ
     const dupCheck = (arr, key, label) => {
       const seen = new Map();
@@ -160,7 +220,8 @@
       const s0 = dir === 'H' ? Math.min(b.x1, b.x2) : Math.min(b.y1, b.y2);
       const s1 = dir === 'H' ? Math.max(b.x1, b.x2) : Math.max(b.y1, b.y2);
       if (s1 - s0 < EPS) { warnings.push(`คาน ${b.id}: ยาวเป็นศูนย์ (ข้าม)`); return; }
-      const bw = b.b || 0.2, bh = b.h || 0.4;
+      let bw = +b.b || 0.2, bh = +b.h || 0.4;
+      if (bw <= 0 || bh <= 0) { warnings.push(`คาน ${b.id}: ขนาดหน้าตัดไม่ถูกต้อง ใช้ 0.20×0.40 ม.`); bw = 0.2; bh = 0.4; }
       const wSelf = bw * bh * L.concrete, wWall = b.wall === false ? 0 : L.wallWeight * L.wallHeight;
       beams.push({ src: b, id: b.id, group: b.group || '-', dir, c, s0, s1, bw, bh, EI: E_CONC * bw * bh ** 3 / 12,
         wSelf, wWall, wExtra: +b.extraUDL || 0, w: wSelf + wWall + (+b.extraUDL || 0) });
@@ -324,6 +385,6 @@
     return pts;
   }
 
-  const api = { analyze, diagram, defaultModel, slabEdges, solveBeam, near, EPS };
+  const api = { analyze, diagram, defaultModel, normalizeModel, slabEdges, solveBeam, near, EPS, SCHEMA };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BeamEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
