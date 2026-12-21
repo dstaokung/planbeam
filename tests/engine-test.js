@@ -182,5 +182,17 @@ const G = (r, name) => r.groups[name];
   ok('ข้อมูลโครงการคงอยู่หลัง normalize', b.owner === 'นาย ก' && b.engineer === 'นาย ข' && b.license === 'ภย.1' && b.location === 'กทม');
 }
 
+// 18) เกณฑ์การออกแบบ WSD เทียบกับไฟล์ Excel RC_Design_Database (fc' = 173 ksc)
+{
+  const d = E.designParams({ fc: 173, bars: ['SR24', 'SD30'] });
+  eq("fc = 0.375fc'", d.fc, 64.875, 1e-9); eq("vc = 0.29√fc'", d.vc, 3.814354467, 1e-6); eq("Ec = 15120√fc'", d.Ec, 198872.5501, 1e-3); eq('n', d.n, 10.25782592, 1e-6);
+  eq('SR24 k', d.steel[0].k, 0.3567327019, 1e-8); eq('SR24 j', d.steel[0].j, 0.8810890994, 1e-8); eq('SR24 R', d.steel[0].R, 10.19553751, 1e-6);
+  eq('SD30 fs', d.steel[1].fs, 1500, 0); eq('SD30 k', d.steel[1].k, 0.3073117949, 1e-8); eq('SD30 R', d.steel[1].R, 8.947288016, 1e-6);
+  const nm = E.normalizeModel({ beams: [] }).model.design;
+  ok('ไฟล์เก่าได้เกณฑ์ออกแบบค่าตั้งต้น', nm.fc === 173 && nm.bars.join() === 'SR24,SD30' && nm.codes.length > 0);
+  const bad = E.normalizeModel({ beams: [], design: { fc: -5, bars: ['XX'] } });
+  ok('fc ติดลบ/เกรดเหล็กไม่รู้จัก → ค่าตั้งต้น', bad.model.design.fc === 173 && bad.model.design.bars.join() === 'SR24,SD30' && bad.notes.length > 0);
+}
+
 console.log(fail ? `FAIL engine-test: ผิด ${fail} จาก ${pass + fail}` : `OK engine-test: ผ่าน ${pass} รายการ`);
 if (fail) process.exitCode = 1;

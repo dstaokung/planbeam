@@ -16,6 +16,23 @@
    * (อนาคต: หลายชั้น จะแปลงไฟล์รุ่นก่อนให้อัตโนมัติใน normalizeModel) */
   const SCHEMA = 2;
   const DEFAULT_LOADS = { slabT: 0.10, finish: 0, LL: 200, wallWeight: 110, wallHeight: 3, concrete: 2400 };
+  /* เกณฑ์การออกแบบ (ใช้แสดงในรายการคำนวณ ไม่กระทบการคำนวณแรง) */
+  const STEEL_FY = { SR24: 2400, SD30: 3000, SD40: 4000, SD50: 5000 };
+  const DEFAULT_CODES = [
+    'วิศวกรรมสถานแห่งประเทศไทย (ว.ส.ท.) สำหรับอาคารคอนกรีตเสริมเหล็ก (วิธีกำลังวัสดุ)',
+    'วิศวกรรมสถานแห่งประเทศไทย (ว.ส.ท.) สำหรับอาคารเหล็กรูปพรรณ',
+    'American Concrete Institute (ACI 318-99)',
+    'ข้อบัญญัติกรุงเทพมหานคร เรื่อง ควบคุมอาคาร พ.ศ. 2544',
+    'กฎกระทรวงกำหนดการออกแบบโครงสร้างอาคารและลักษณะและคุณสมบัติของวัสดุที่ใช้ในงานโครงสร้างอาคาร พ.ศ. 2566'
+  ];
+  const DEFAULT_DESIGN = { fc: 173, bars: ['SR24', 'SD30'], Es: 2040000, codes: DEFAULT_CODES.join('\n') };
+  /* ค่าหน่วยแรงใช้งาน (WSD) จาก fc' (ksc) และเกรดเหล็ก: fc = 0.375fc', vc = 0.29√fc', Ec = 15,120√fc', fs = 0.5fy */
+  function designParams(d) {
+    d = Object.assign({}, DEFAULT_DESIGN, d || {});
+    const fcp = d.fc, fc = 0.375 * fcp, vc = 0.29 * Math.sqrt(fcp), Ec = 15120 * Math.sqrt(fcp), n = d.Es / Ec;
+    const steel = d.bars.map(g => { const fy = STEEL_FY[g], fs = 0.5 * fy, k = 1 / (1 + fs / (n * fc)), j = 1 - k / 3; return { grade: g, fy, fs, k, j, R: 0.5 * fc * k * j }; });
+    return { fcp, fc, vc, Ec, Es: d.Es, n, steel };
+  }
   /* DL ของพื้นแผ่นหนึ่ง: DL กำหนดเอง > ความหนา × คอนกรีต + วัสดุปูผิว */
   function slabDL(s, loads) {
     const has = v => v != null && v !== '';
@@ -31,6 +48,7 @@
       level: { name: 'ชั้น 1', z: 0 },
       grid: { x: [], y: [] },
       loads: Object.assign({}, DEFAULT_LOADS),
+      design: Object.assign({}, DEFAULT_DESIGN, { bars: DEFAULT_DESIGN.bars.slice() }),
       beams: [], columns: [], slabs: []
     };
   }
@@ -99,7 +117,14 @@
       ['DL', 'LL', 'finish'].forEach(k => { if (o[k] == null || o[k] === '') { delete o[k]; return; } if (fin(o[k]) && num(o[k]) >= 0) o[k] = num(o[k]); else { notes.push(`พื้น ${o.name}: ${k} ไม่ถูกต้อง ใช้ค่าทั่วไป`); delete o[k]; } });
       slabs.push(o);
     });
-    return { model: { meta, level, grid, loads, beams, columns, slabs }, notes };
+    // เกณฑ์การออกแบบ (ไม่บังคับ ไฟล์เก่าใช้ค่าตั้งต้น)
+    const sd = src.design && typeof src.design === 'object' ? src.design : {};
+    const design = { fc: pos(sd.fc) ? num(sd.fc) : DEFAULT_DESIGN.fc, Es: pos(sd.Es) ? num(sd.Es) : DEFAULT_DESIGN.Es,
+      bars: Array.isArray(sd.bars) ? [...new Set(sd.bars.filter(g => STEEL_FY[g]))] : DEFAULT_DESIGN.bars.slice(),
+      codes: typeof sd.codes === 'string' ? sd.codes : DEFAULT_DESIGN.codes };
+    if (sd.fc != null && !pos(sd.fc)) notes.push(`fc' = "${sd.fc}" ไม่ถูกต้อง ใช้ค่าตั้งต้น ${DEFAULT_DESIGN.fc} ksc`);
+    if (!design.bars.length) design.bars = DEFAULT_DESIGN.bars.slice();
+    return { model: { meta, level, grid, loads, design, beams, columns, slabs }, notes };
   }
 
   /* ---------- ตัวช่วยเชิงเส้น ---------- */
@@ -438,6 +463,6 @@
     return pts;
   }
 
-  const api = { analyze, diagram, defaultModel, normalizeModel, slabEdges, slabDL, splitPoints, uncovered, solveBeam, near, EPS, SCHEMA };
+  const api = { analyze, diagram, defaultModel, normalizeModel, designParams, STEEL_FY, DEFAULT_DESIGN, slabEdges, slabDL, splitPoints, uncovered, solveBeam, near, EPS, SCHEMA };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BeamEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
