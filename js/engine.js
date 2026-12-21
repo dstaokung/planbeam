@@ -49,7 +49,8 @@
     const schema = fin(meta.schema) ? num(meta.schema) : 1;   // ไฟล์รุ่นแรกไม่มี schema = 1
     if (schema > SCHEMA) notes.push(`ไฟล์นี้บันทึกจากโปรแกรมรุ่นใหม่กว่า (schema ${schema}) ข้อมูลบางส่วนอาจไม่ถูกอ่าน`);
     meta.name = str(meta.name, 'โครงการ'); meta.schema = SCHEMA;
-    ['owner', 'location', 'engineer', 'license'].forEach(k => { meta[k] = str(meta[k], '').trim(); });   // ข้อมูลโครงการสำหรับรายการคำนวณ (ไม่บังคับ)
+    ['owner', 'location', 'engineer', 'license'].forEach(k => { meta[k] = str(meta[k], '').trim(); });
+    meta.date = /^\d{4}-\d{2}-\d{2}$/.test(String(meta.date || '')) && !isNaN(Date.parse(meta.date)) ? meta.date : '';   // วันที่ในรายการคำนวณ (ว่าง = วันที่เปิดเอกสาร)   // ข้อมูลโครงการสำหรับรายการคำนวณ (ไม่บังคับ)
     const lv = src.level && typeof src.level === 'object' ? src.level : {};
     const level = { name: str(lv.name, 'ชั้น 1'), z: fin(lv.z) ? num(lv.z) : 0 };
     const g = src.grid && typeof src.grid === 'object' ? src.grid : {};

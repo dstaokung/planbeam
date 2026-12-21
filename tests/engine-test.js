@@ -177,6 +177,8 @@ const G = (r, name) => r.groups[name];
   const a = E.normalizeModel({ meta: { name: 'X' }, beams: [] }).model.meta;
   ok('ไฟล์เก่าไม่มีข้อมูลเจ้าของ/วิศวกร → ค่าว่าง', a.owner === '' && a.location === '' && a.engineer === '' && a.license === '');
   const b = E.normalizeModel({ meta: { name: 'X', owner: ' นาย ก ', engineer: 'นาย ข', license: 'ภย.1', location: 'กทม' }, beams: [] }).model.meta;
+  ok('วันที่ถูกต้องคงอยู่', E.normalizeModel({ meta: { date: '2026-12-25' }, beams: [] }).model.meta.date === '2026-12-25');
+  ok('วันที่ผิดรูปแบบ → ว่าง', E.normalizeModel({ meta: { date: '25/12/2026' }, beams: [] }).model.meta.date === '');
   ok('ข้อมูลโครงการคงอยู่หลัง normalize', b.owner === 'นาย ก' && b.engineer === 'นาย ข' && b.license === 'ภย.1' && b.location === 'กทม');
 }
 

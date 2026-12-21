@@ -288,7 +288,7 @@ function field(label, id, val, type = 'number', step = '0.01') {
 function renderGeneral() {
   const m = S.model, L = m.loads;
   const META = [['name', 'ชื่อโครงการ'], ['owner', 'ชื่อเจ้าของ'], ['location', 'สถานที่ก่อสร้าง'], ['engineer', 'วิศวกรโยธา'], ['license', 'เลขทะเบียน กว.']];
-  let h = `<h3>ข้อมูลโครงการ</h3><p class="note">แสดงที่หัวรายการคำนวณ และชื่อวิศวกรใส่ในช่องลงชื่อผู้คำนวณ</p><div class="f">${META.map(([k, t]) => `<label>${t}</label><input id="g_${k}" type="text" value="${esc(m.meta[k] || '')}"${k === 'license' ? ' placeholder="เช่น ภย.12345 (ไม่บังคับ)"' : ''}>`).join('')}</div>`;
+  let h = `<h3>ข้อมูลโครงการ</h3><p class="note">แสดงที่หัวรายการคำนวณ และชื่อวิศวกรใส่ในช่องลงชื่อผู้คำนวณ</p><div class="f">${META.map(([k, t]) => `<label>${t}</label><input id="g_${k}" type="text" value="${esc(m.meta[k] || '')}"${k === 'license' ? ' placeholder="เช่น ภย.12345 (ไม่บังคับ)"' : ''}>`).join('')}<label>วันที่เอกสาร</label><span><input id="g_date" type="date" value="${esc(m.meta.date || '')}"> <button id="g_dateToday" title="ใช้วันที่ของวันที่เปิดเอกสาร">ใช้วันปัจจุบัน</button></span></div><p class="note">ว่าง = ใช้วันที่ที่เปิดรายการคำนวณ</p>`;
   h += `<h3>น้ำหนักบรรทุก (ค่าใช้งาน WSD ไม่คูณ load factor)</h3><div class="f">
     ${field('ความหนาพื้น (ซม.)', 'L_slabT', +(L.slabT * 100).toFixed(2), 'number', 0.5)}${field('วัสดุปูผิว+ฝ้า (กก./ตร.ม.)', 'L_finish', L.finish, 'number', 1)}
     <label>DL พื้น</label><div class="calc">${fmt(L.slabT, 3)} × ${fmt(L.concrete)} + ${fmt(L.finish)} = <b>${fmt(L.slabT * L.concrete + L.finish)}</b> กก./ตร.ม.</div>
@@ -306,6 +306,8 @@ function renderGeneral() {
   const num = (id, key) => { const e = $('#' + id); e.onchange = () => { const v = readNum(e, S.model.loads[key], { min0: true }); if (v == null) return; snapshot(); S.model.loads[key] = v; commit(); }; };
   ['finish', 'LL', 'wallWeight', 'wallHeight', 'concrete'].forEach(k => num('L_' + k, k));
   $('#L_slabT').onchange = e => { const v = readNum(e.target, null, { pos: true }); if (v == null) return; snapshot(); S.model.loads.slabT = v / 100; commit(); };
+  $('#g_date').onchange = e => { snapshot(); S.model.meta.date = e.target.value || ''; commit(); };
+  $('#g_dateToday').onclick = () => { if (!S.model.meta.date) return; snapshot(); S.model.meta.date = ''; commit(); };
   ['name', 'owner', 'location', 'engineer', 'license'].forEach(k => { $('#g_' + k).onchange = e => { snapshot(); S.model.meta[k] = e.target.value.trim(); commit(); }; });
   document.querySelectorAll('[data-gx],[data-gy]').forEach(inp => {
     inp.onchange = () => {
@@ -879,7 +881,7 @@ function openReport() {
   const r = S.res, m = S.model, L = m.loads; if (!r) return;
   const win = window.open('', '_blank');
   if (!win) { alert('เบราว์เซอร์บล็อกหน้าต่างใหม่ กรุณาอนุญาต pop-up สำหรับหน้านี้'); return; }
-  const today = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
+  const today = (m.meta.date ? new Date(m.meta.date + 'T00:00:00') : new Date()).toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
   const n = (v, d = 0) => fmt(v, d), td = (v, c = '') => `<td${c ? ` class="${c}"` : ''}>${v}</td>`;
   const lineNo = new Map(); r.order.forEach((ln, k) => lineNo.set(ln, k + 1));
   const lineRef = name => { const ln = r.lines.find(l => l.name === name); return ln ? `แนว ${lineNo.get(ln)}` : esc(name); };
