@@ -911,7 +911,14 @@ function openReport() {
     <h3>หน่วยที่ใช้ออกแบบ</h3><table class="units">${[['หน่วยความยาว', 'เมตร (m.)'], ['หน่วยน้ำหนัก', 'กิโลกรัม (kg.) , ตัน (Ton.)'], ['หน่วยแรง (หน่วยแรงวัสดุ)', 'กิโลกรัมต่อตารางเซนติเมตร (ksc.)'], ['น้ำหนักแผ่', 'กิโลกรัมต่อตารางเมตร (kg./m.²) , กิโลกรัมต่อเมตร (kg./m.)'], ['แรงดัด', 'กิโลกรัม-เมตร (kg.-m.)'], ['แรงเฉือน', 'กิโลกรัม (kg.)']].map(([a, b]) => `<tr><td>${a}</td><td>=</td><td>${b}</td></tr>`).join('')}</table>
     <p class="cnote">******* หากในรายการคำนวณไม่ได้ระบุหน่วย ให้ใช้หน่วย Metric *******</p></section>`;
   // หัวกระดาษของหน้าเกณฑ์ออกแบบ
-  const pgHead = () => `<table class="ph"><tr><th>Project :</th><td>${esc(M.name)}</td><th>Date :</th><td>${today}</td></tr><tr><th>Owner :</th><td>${esc(M.owner || '-')}</td><th></th><td></td></tr><tr><th>Location :</th><td>${esc(M.location || '-')}</td><th></th><td></td></tr></table>`;
+  // หัวกระดาษแบบเดียวกับหน้ารายการคำนวณ (ใช้ทั้งหน้า Design Criteria และหน้าคำนวณ)
+  const docHead = title => `<h1>${title}</h1>
+    <table class="kv"><tr><th>โครงการ</th><td colspan="3">${esc(M.name)}</td></tr>
+    <tr><th>เจ้าของ</th><td colspan="3">${esc(M.owner || '-')}</td></tr>
+    <tr><th>สถานที่ก่อสร้าง</th><td colspan="3">${esc(M.location || '-')}</td></tr>
+    <tr><th>วิศวกรโยธา</th><td>${esc(M.engineer || '-')}</td><th>เลขทะเบียน กว.</th><td>${esc(M.license || '-')}</td></tr>
+    <tr><th>ชั้น</th><td>${esc(m.level && m.level.name || '-')}</td><th>วันที่</th><td>${today}</td></tr>
+    <tr><th>โปรแกรม</th><td colspan="3">PlanBeam v${VER.version}</td></tr></table>`;
   const pgFoot = () => `<table class="pf"><tr><th>Engineer :</th><td>${esc(M.engineer || '')}</td></tr><tr><th>License :</th><td>${esc(M.license || '')}</td></tr></table>`;
   const kv = (a, b, c, u) => `<tr><td class="l">${a}</td><td class="l">${b}</td><td>=</td><td>${c}</td><td class="l">${u}</td></tr>`;
   // ตารางค่าน้ำหนักบรรทุกที่ใช้จริงในโมเดล
@@ -919,14 +926,14 @@ function openReport() {
   m.slabs.forEach(s => { const sd = E.slabDL(s, L), dl = sd.DL, k = sd.custom ? `DL กำหนดเอง ${n(dl)}` : `หนา ${n(sd.t * 100, 1)} ซม.${sd.finish ? ` + ปูผิว/ฝ้า ${n(sd.finish)}` : ''}`;
     (tUsed.get(k) || tUsed.set(k, { dl, ids: [] }).get(k)).ids.push(s.name || s.id);
     const ll = s.LL != null && s.LL !== '' ? +s.LL : L.LL; (llUsed.get(ll) || llUsed.set(ll, []).get(ll)).push(s.name || s.id); });
-  h += `<section class="pg crit">${pgHead()}<h1 class="ctr">Structure Design Criteria</h1>
+  h += `<section class="pg crit">${docHead('เกณฑ์การออกแบบ (Structure Design Criteria)')}
     <h2>1. Reinforced Concrete</h2><h3>1.1 Code of Practices</h3><ol class="small">${codes.map(c => `<li>${esc(c)}</li>`).join('')}</ol>
     <h3>1.2 Material Properties</h3><table class="crt">
     ${kv("Concrete fc' at 28 days (Cylinder)", '', n(dp.fcp), 'ksc.')}${kv("Allowable Stress of Concrete", "fc = 0.375 fc'", n(dp.fc, 3), 'ksc.')}${kv('Allowable Stress of Shear', "vc = 0.29 √fc'", n(dp.vc, 3), 'ksc.')}
     ${kv('Elastic Modulus of Steel', 'Es', n(dp.Es), 'ksc.')}${kv('Elastic Modulus of Concrete', "Ec = 15,120 √fc'", n(dp.Ec), 'ksc.')}${kv('Modular ratio', 'n = Es / Ec', n(dp.n, 2), '')}</table>
     <table><tr><th class="l">Design Parameter</th>${dp.steel.map(s => `<th>${s.grade}</th>`).join('')}<th></th></tr>
     ${[['Yield stress , fy', 'fy', 0, 'ksc.'], ['Allowable Stress of Steel , fs = 0.5 fy', 'fs', 0, 'ksc.'], ['k = 1 / (1 + fs / (n·fc))', 'k', 3, ''], ['j = 1 − k/3', 'j', 3, ''], ['R = 0.5·fc·k·j', 'R', 3, 'ksc.']].map(([t, key, d, u]) => `<tr><td class="l">${t}</td>${dp.steel.map(s => td(n(s[key], d))).join('')}<td class="l">${u}</td></tr>`).join('')}</table>
-    ${pgFoot()}</section><section class="pg crit">${pgHead()}<h1 class="ctr">Structure Design Criteria</h1>
+    ${pgFoot()}</section><section class="pg crit">${docHead('เกณฑ์การออกแบบ (Structure Design Criteria) (ต่อ)')}
     <h2>2. Loading Condition</h2><h3>2.1 Dead Load</h3><table class="crt">
     ${kv('DL.', 'คอนกรีตเสริมเหล็ก', n(L.concrete), 'kg./m.³')}${kv('DL.', `ผนัง (${n(L.wallWeight)} kg./m.² × สูง ${n(L.wallHeight, 2)} m.)`, n(L.wallWeight * L.wallHeight), 'kg./m.')}${kv('DL.', 'ตัวคาน = b × h × ' + n(L.concrete), '', 'kg./m.')}
     ${[...tUsed].map(([k, v]) => kv('DL.', `พื้น ${k} (${v.ids.map(esc).join(', ')})`, n(v.dl), 'kg./m.²')).join('')}</table>
@@ -934,13 +941,7 @@ function openReport() {
     <h2>3. Load Combination (WSD)</h2><table><tr><th>LCB</th><th class="l">Description</th></tr><tr><td>1</td><td class="l">DL + LL (ค่าใช้งาน ไม่คูณ load factor)</td></tr></table>
     ${pgFoot()}</section>`;
   // 1. ข้อมูลโครงการ
-  h += `<header class="doc pg"><h1>รายการคำนวณ: แรงในคานและเสา</h1>
-    <table class="kv"><tr><th>โครงการ</th><td colspan="3">${esc(m.meta.name)}</td></tr>
-    <tr><th>เจ้าของ</th><td colspan="3">${esc(m.meta.owner || '-')}</td></tr>
-    <tr><th>สถานที่ก่อสร้าง</th><td colspan="3">${esc(m.meta.location || '-')}</td></tr>
-    <tr><th>วิศวกรโยธา</th><td>${esc(m.meta.engineer || '-')}</td><th>เลขทะเบียน กว.</th><td>${esc(m.meta.license || '-')}</td></tr>
-    <tr><th>ชั้น</th><td>${esc(m.level && m.level.name || '-')}</td><th>วันที่</th><td>${today}</td></tr>
-    <tr><th>โปรแกรม</th><td colspan="3">PlanBeam v${VER.version}</td></tr></table></header>`;
+  h += `<header class="doc pg">${docHead('รายการคำนวณ: แรงในคานและเสา')}</header>`;
   h += `<h2>1. ข้อมูลและสมมติฐาน</h2><ul class="small">
     <li>วิธีหน่วยแรงใช้งาน (WSD) ใช้ค่าน้ำหนักบรรทุกใช้งาน ไม่คูณ load factor ; หน่วย: กก., ม., กก.·ม.</li>
     <li>DL พื้น (ค่าตั้งต้น) = ความหนา × หน่วยน้ำหนักคอนกรีต + วัสดุปูผิว/ฝ้า = ${n(L.slabT, 3)} × ${n(L.concrete)} + ${n(L.finish)} = <b>${n(L.slabT * L.concrete + L.finish)}</b> กก./ตร.ม. ; LL = <b>${n(L.LL)}</b> กก./ตร.ม.</li>
@@ -1012,7 +1013,6 @@ function openReport() {
     .cover{text-align:center;padding-top:30mm;min-height:250mm}.cover .ct{font-size:30px;font-weight:700;margin-bottom:14px}.cover .cp{font-size:22px;color:#0b4f9c;border-bottom:2px solid #0b4f9c;display:inline-block;padding:0 24px 4px;margin-bottom:22px}
     .cover h3,.cover ol,.cover .units{text-align:left;margin-left:8%}.cover ol{font-size:11.5px;margin-right:4%;padding-left:22px}.ckv{width:78%;margin:0 auto 10px}.ckv th,.ckv td{border:0;border-bottom:1px solid #999;text-align:left;padding:4px 6px}.ckv th{background:none;width:32%;text-align:right;border:0}
     .units{width:auto}.units td{border:0;text-align:left;padding:1px 8px}.cnote{margin-top:18px}
-    .ph{margin-bottom:10px}.ph th,.ph td{border:0;text-align:left;background:none;padding:1px 4px}.ph th{width:12%}.ph td{border-bottom:1px dotted #888}.ph tr:first-child td:last-child{width:22%}
     .pf{width:auto;margin:18px 0 0 auto;break-inside:avoid}.pf th,.pf td{border:0;background:none;text-align:left;padding:1px 6px}.pf td{border-bottom:1px dotted #888;min-width:150px}
     .ctr{text-align:center}.crit h3{margin-left:8px}.crt{width:auto;min-width:80%}.crt td{border:0;padding:1px 8px}
     .sign{margin-top:24px}.sign td{text-align:center;border:0;padding:12px}tr{break-inside:avoid}
