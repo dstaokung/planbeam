@@ -172,5 +172,13 @@ const G = (r, name) => r.groups[name];
   ok('uncovered ทับทั้งช่วง = ว่าง', E.uncovered(m, true, 3.05, 5, 8.8).length === 0);
 }
 
+// 17) ข้อมูลโครงการ (เจ้าของ สถานที่ วิศวกร) ไม่บังคับ
+{
+  const a = E.normalizeModel({ meta: { name: 'X' }, beams: [] }).model.meta;
+  ok('ไฟล์เก่าไม่มีข้อมูลเจ้าของ/วิศวกร → ค่าว่าง', a.owner === '' && a.location === '' && a.engineer === '' && a.license === '');
+  const b = E.normalizeModel({ meta: { name: 'X', owner: ' นาย ก ', engineer: 'นาย ข', license: 'ภย.1', location: 'กทม' }, beams: [] }).model.meta;
+  ok('ข้อมูลโครงการคงอยู่หลัง normalize', b.owner === 'นาย ก' && b.engineer === 'นาย ข' && b.license === 'ภย.1' && b.location === 'กทม');
+}
+
 console.log(fail ? `FAIL engine-test: ผิด ${fail} จาก ${pass + fail}` : `OK engine-test: ผ่าน ${pass} รายการ`);
 if (fail) process.exitCode = 1;

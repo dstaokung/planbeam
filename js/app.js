@@ -287,7 +287,8 @@ function field(label, id, val, type = 'number', step = '0.01') {
 }
 function renderGeneral() {
   const m = S.model, L = m.loads;
-  let h = `<h3>ชื่อโครงการ</h3><div class="f"><label>ชื่อ</label><input id="g_name" type="text" value="${esc(m.meta.name)}"></div>`;
+  const META = [['name', 'ชื่อโครงการ'], ['owner', 'ชื่อเจ้าของ'], ['location', 'สถานที่ก่อสร้าง'], ['engineer', 'วิศวกรโยธา'], ['license', 'เลขทะเบียน กว.']];
+  let h = `<h3>ข้อมูลโครงการ</h3><p class="note">แสดงที่หัวรายการคำนวณ และชื่อวิศวกรใส่ในช่องลงชื่อผู้คำนวณ</p><div class="f">${META.map(([k, t]) => `<label>${t}</label><input id="g_${k}" type="text" value="${esc(m.meta[k] || '')}"${k === 'license' ? ' placeholder="เช่น ภย.12345 (ไม่บังคับ)"' : ''}>`).join('')}</div>`;
   h += `<h3>น้ำหนักบรรทุก (ค่าใช้งาน WSD ไม่คูณ load factor)</h3><div class="f">
     ${field('ความหนาพื้น (ซม.)', 'L_slabT', +(L.slabT * 100).toFixed(2), 'number', 0.5)}${field('วัสดุปูผิว+ฝ้า (กก./ตร.ม.)', 'L_finish', L.finish, 'number', 1)}
     <label>DL พื้น</label><div class="calc">${fmt(L.slabT, 3)} × ${fmt(L.concrete)} + ${fmt(L.finish)} = <b>${fmt(L.slabT * L.concrete + L.finish)}</b> กก./ตร.ม.</div>
@@ -305,7 +306,7 @@ function renderGeneral() {
   const num = (id, key) => { const e = $('#' + id); e.onchange = () => { const v = readNum(e, S.model.loads[key], { min0: true }); if (v == null) return; snapshot(); S.model.loads[key] = v; commit(); }; };
   ['finish', 'LL', 'wallWeight', 'wallHeight', 'concrete'].forEach(k => num('L_' + k, k));
   $('#L_slabT').onchange = e => { const v = readNum(e.target, null, { pos: true }); if (v == null) return; snapshot(); S.model.loads.slabT = v / 100; commit(); };
-  $('#g_name').onchange = e => { snapshot(); S.model.meta.name = e.target.value; commit(); };
+  ['name', 'owner', 'location', 'engineer', 'license'].forEach(k => { $('#g_' + k).onchange = e => { snapshot(); S.model.meta[k] = e.target.value.trim(); commit(); }; });
   document.querySelectorAll('[data-gx],[data-gy]').forEach(inp => {
     inp.onchange = () => {
       const isX = inp.dataset.gx != null, i = +(isX ? inp.dataset.gx : inp.dataset.gy), arr = isX ? S.model.grid.x : S.model.grid.y;
@@ -856,7 +857,7 @@ function download(name, text, type) {
 function exportCsv() {
   const r = S.res, q = v => '"' + String(v).replace(/"/g, '""') + '"', row = a => a.map(q).join(',');
   const n = (v, d = 0) => isNaN(v) ? '' : (+v).toFixed(d);
-  const L = [row(['โครงการ', S.model.meta.name]), row(['หน่วย', 'กก., กก.·ม. (ค่าใช้งาน WSD)']), '', row(['แรงปฏิกิริยาที่เสา']), row(['เสา', 'x', 'y', 'แรงกด (กก.)'])];
+  const mt = S.model.meta, L = [row(['โครงการ', mt.name]), ...[['เจ้าของ', mt.owner], ['สถานที่ก่อสร้าง', mt.location], ['วิศวกรโยธา', [mt.engineer, mt.license].filter(Boolean).join(' ')]].filter(x => x[1]).map(row), row(['หน่วย', 'กก., กก.·ม. (ค่าใช้งาน WSD)']), '', row(['แรงปฏิกิริยาที่เสา']), row(['เสา', 'x', 'y', 'แรงกด (กก.)'])];
   r.columns.forEach(c => L.push(row([c.col.id, c.col.x, c.col.y, n(c.R)])));
   L.push(row(['รวม', '', '', n(r.totalReact)]), '', row(['กลุ่มคาน (envelope)']), row(['กลุ่ม', 'M+ (กก.·ม.)', 'M- (กก.·ม.)', 'V (กก.)', 'คานในกลุ่ม']));
   Object.values(r.groups).forEach(g => L.push(row([g.name, n(g.mp), n(g.mn), n(g.v), g.members.join(' ')])));
@@ -885,8 +886,12 @@ function openReport() {
   let h = '';
   // 1. ข้อมูลโครงการ
   h += `<header class="doc"><h1>รายการคำนวณ: แรงในคานและเสา</h1>
-    <table class="kv"><tr><th>โครงการ</th><td>${esc(m.meta.name)}</td><th>ชั้น</th><td>${esc(m.level && m.level.name || '-')}</td></tr>
-    <tr><th>วันที่</th><td>${today}</td><th>โปรแกรม</th><td>PlanBeam v${VER.version}</td></tr></table></header>`;
+    <table class="kv"><tr><th>โครงการ</th><td colspan="3">${esc(m.meta.name)}</td></tr>
+    <tr><th>เจ้าของ</th><td colspan="3">${esc(m.meta.owner || '-')}</td></tr>
+    <tr><th>สถานที่ก่อสร้าง</th><td colspan="3">${esc(m.meta.location || '-')}</td></tr>
+    <tr><th>วิศวกรโยธา</th><td>${esc(m.meta.engineer || '-')}</td><th>เลขทะเบียน กว.</th><td>${esc(m.meta.license || '-')}</td></tr>
+    <tr><th>ชั้น</th><td>${esc(m.level && m.level.name || '-')}</td><th>วันที่</th><td>${today}</td></tr>
+    <tr><th>โปรแกรม</th><td colspan="3">PlanBeam v${VER.version}</td></tr></table></header>`;
   h += `<h2>1. ข้อมูลและสมมติฐาน</h2><ul class="small">
     <li>วิธีหน่วยแรงใช้งาน (WSD) ใช้ค่าน้ำหนักบรรทุกใช้งาน ไม่คูณ load factor ; หน่วย: กก., ม., กก.·ม.</li>
     <li>DL พื้น (ค่าตั้งต้น) = ความหนา × หน่วยน้ำหนักคอนกรีต + วัสดุปูผิว/ฝ้า = ${n(L.slabT, 3)} × ${n(L.concrete)} + ${n(L.finish)} = <b>${n(L.slabT * L.concrete + L.finish)}</b> กก./ตร.ม. ; LL = <b>${n(L.LL)}</b> กก./ตร.ม.</li>
@@ -946,12 +951,13 @@ function openReport() {
   const diff = r.totalReact - r.totalExternal;
   h += `<h2>8. ตรวจสอบ</h2><p>น้ำหนักทั้งหมด (คาน + พื้นที่ส่งลงคาน) = ${n(r.totalExternal)} กก. ; แรงที่เสารวม = ${n(r.totalReact)} กก. ; ผลต่าง = ${n(diff, 1)} กก. ${Math.abs(diff) <= 0.5 ? '<b class="okt">สมดุล</b>' : '<b class="neg">ไม่สมดุล</b>'}</p>`;
   h += r.warnings.length ? `<p><b>ข้อสังเกต/คำเตือน</b></p><ul class="small">${r.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : '<p class="small">ไม่มีคำเตือน</p>';
-  h += `<table class="sign"><tr><td>ผู้คำนวณ<br><br>(...........................................)<br>วันที่ ......../......../........</td><td>ผู้ตรวจสอบ<br><br>(...........................................)<br>วันที่ ......../......../........</td></tr></table></section>`;
+  const dots = '...........................................';
+  h += `<table class="sign"><tr><td>ผู้คำนวณ<br><br>(${m.meta.engineer ? esc(m.meta.engineer) : dots})<br>${m.meta.license ? 'วิศวกรโยธา ' + esc(m.meta.license) + '<br>' : ''}วันที่ ......../......../........</td><td>ผู้ตรวจสอบ<br><br>(...........................................)<br>วันที่ ......../......../........</td></tr></table></section>`;
   const css = `@page{size:A4;margin:14mm 12mm}*{box-sizing:border-box}body{font:12px/1.45 Tahoma,"Noto Sans Thai","Sarabun",sans-serif;color:#111;margin:0 auto;max-width:186mm;padding:8px}
     h1{font-size:18px;margin:0 0 6px}h2{font-size:15px;margin:16px 0 6px;border-bottom:1.5px solid #333;padding-bottom:2px}h3{font-size:13px;margin:10px 0 4px}
     table{border-collapse:collapse;width:100%;margin:4px 0}th,td{border:1px solid #999;padding:2px 5px;text-align:right;vertical-align:top}th{background:#eee;text-align:center}
     td.l,th.l{text-align:left}.small{font-size:11px}td.small{font-size:10.5px}.neg{color:#c00}.okt{color:#070}.warn{color:#a50}
-    .kv th{width:12%;text-align:left}.kv td{text-align:left}.plan{border:1px solid #bbb;display:block;margin:4px 0}.dg{border:1px solid #ccc;width:100%}
+    .kv th{width:17%;text-align:left}.kv td{text-align:left}.plan{border:1px solid #bbb;display:block;margin:4px 0}.dg{border:1px solid #ccc;width:100%}
     .cols{display:grid;grid-template-columns:minmax(0,60fr) minmax(0,40fr);gap:8px}.cols table{width:100%}.ln{break-inside:avoid;page-break-inside:avoid;border-top:1px dashed #bbb;margin-top:8px}
     .pg{break-before:page;page-break-before:always}.lg{white-space:nowrap;margin-right:6px}.lg i{display:inline-block;width:16px;height:7px;border:1.5px solid;margin-right:3px;vertical-align:middle}
     .sign{margin-top:24px}.sign td{text-align:center;border:0;padding:12px}tr{break-inside:avoid}
