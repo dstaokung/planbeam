@@ -287,8 +287,7 @@ function field(label, id, val, type = 'number', step = '0.01') {
 }
 function renderGeneral() {
   const m = S.model, L = m.loads;
-  const META = [['name', 'ชื่อโครงการ'], ['owner', 'ชื่อเจ้าของ'], ['location', 'สถานที่ก่อสร้าง'], ['engineer', 'วิศวกรโยธา'], ['license', 'เลขทะเบียน กว.']];
-  let h = `<h3>ข้อมูลโครงการ</h3><p class="note">แสดงที่หัวรายการคำนวณ และชื่อวิศวกรใส่ในช่องลงชื่อผู้คำนวณ</p><div class="f">${META.map(([k, t]) => `<label>${t}</label><input id="g_${k}" type="text" value="${esc(m.meta[k] || '')}"${k === 'license' ? ' placeholder="เช่น ภย.12345 (ไม่บังคับ)"' : ''}>`).join('')}<label>วันที่เอกสาร</label><span><input id="g_date" type="date" value="${esc(m.meta.date || '')}"> <button id="g_dateToday" title="ใช้วันที่ของวันที่เปิดเอกสาร">ใช้วันปัจจุบัน</button></span></div><p class="note">ว่าง = ใช้วันที่ที่เปิดรายการคำนวณ</p>`;
+  let h = `<p class="note"><button id="g_openProj">ข้อมูลโครงการ และเกณฑ์การออกแบบ…</button> (ชื่อโครงการ เจ้าของ วิศวกร วันที่ fc' เหล็ก มาตรฐาน Loading Condition สำหรับรายการคำนวณ)</p>`;
   h += `<h3>น้ำหนักบรรทุก (ค่าใช้งาน WSD ไม่คูณ load factor)</h3><div class="f">
     ${field('ความหนาพื้น (ซม.)', 'L_slabT', +(L.slabT * 100).toFixed(2), 'number', 0.5)}${field('วัสดุปูผิว+ฝ้า (กก./ตร.ม.)', 'L_finish', L.finish, 'number', 1)}
     <label>DL พื้น</label><div class="calc">${fmt(L.slabT, 3)} × ${fmt(L.concrete)} + ${fmt(L.finish)} = <b>${fmt(L.slabT * L.concrete + L.finish)}</b> กก./ตร.ม.</div>
@@ -296,19 +295,6 @@ function renderGeneral() {
     ${field('น้ำหนักผนัง (กก./ตร.ม.)', 'L_wallWeight', L.wallWeight, 'number', 1)}${field('ความสูงผนัง (ม.)', 'L_wallHeight', L.wallHeight, 'number', 0.1)}
     ${field('คอนกรีต (กก./ลบ.ม.)', 'L_concrete', L.concrete, 'number', 10)}</div>
     <p class="note">ความหนาพื้นนี้เป็นค่าตั้งต้นของพื้นทุกแผ่น พื้นที่หนาต่างไปกำหนดเป็นรายแผ่นในแท็บ “รายการที่เลือก” (ในผังแสดงความหนาข้างชื่อพื้น สีแดง = ไม่เท่าค่าตั้งต้น)<br>ทุกคานมีผนังตามความสูงนี้ (ปิดเป็นรายคานได้ในแท็บ “รายการที่เลือก”) น้ำหนักตัวคานคิดจาก b×h×หน่วยน้ำหนักคอนกรีต</p>`;
-  const D = m.design, dp = E.designParams(D);
-  h += `<h3>เกณฑ์การออกแบบ (หน้า Design Criteria)</h3><div class="f">
-    ${field("fc' คอนกรีต 28 วัน ทรงกระบอก (ksc)", 'D_fc', D.fc, 'number', 1)}
-    <label>เหล็กเสริม</label><div>${Object.keys(E.STEEL_FY).map(g => `<label class="chk"><input type="checkbox" data-bar="${g}"${D.bars.includes(g) ? ' checked' : ''}> ${g}</label>`).join(' ')}</div>
-    <label>หน่วยแรงใช้งาน</label><div class="calc">fc = ${fmt(dp.fc, 2)} , vc = ${fmt(dp.vc, 2)} ksc , n = ${fmt(dp.n, 2)}<br>${dp.steel.map(s => `${s.grade}: fs ${fmt(s.fs)} , R ${fmt(s.R, 2)}`).join(' ; ')}</div>
-    <label>มาตรฐานอ้างอิง<br><small>(บรรทัดละ 1 รายการ)</small></label><textarea id="D_codes" rows="10">${esc(D.codes)}</textarea></div>
-    <p class="note">ใช้แสดงในหน้าปกและหน้า Design Criteria ของรายการคำนวณ ไม่มีผลต่อการคำนวณแรง</p>
-    <h3>Loading Condition (เลือกรายการที่แสดง)</h3>
-    <details id="det_dl"${(S.detOpen || {}).det_dl ? ' open' : ''}><summary>Dead Load : เลือก ${D.dl.length} / ${E.DL_LIB.length} รายการ</summary><div class="libl">${E.DL_LIB.map(x => `<label class="chk"><input type="checkbox" data-dl="${x.k}"${D.dl.includes(x.k) ? ' checked' : ''}> ${esc(x.name)} <small>${fmt(x.k === 'rc' ? L.concrete : x.v)} ${x.u}</small></label>`).join('')}</div>
-      <label class="note">เพิ่มเอง (บรรทัดละรายการ: ชื่อ = ค่า หน่วย ; ไม่ใส่หน่วย = kg./m.²)</label><textarea id="D_dlExtra" rows="3" placeholder="เช่น กระเบื้องปูพื้น = 50">${esc(D.dlExtra)}</textarea></details>
-    <details id="det_ll"${(S.detOpen || {}).det_ll ? ' open' : ''}><summary>Live Load : เลือก ${D.ll.length} / ${E.LL_LIB.length} รายการ</summary><div class="libl">${E.LL_LIB.map(x => `<label class="chk"><input type="checkbox" data-ll="${x.k}"${D.ll.includes(x.k) ? ' checked' : ''}> ${esc(x.name)} <small>${fmt(x.v)}</small></label>`).join('')}</div>
-      <label class="note">เพิ่มเอง (บรรทัดละรายการ: ชื่อ = ค่า หน่วย)</label><textarea id="D_llExtra" rows="3" placeholder="เช่น ดาดฟ้า = 200">${esc(D.llExtra)}</textarea></details>
-    <label class="chk" style="white-space:normal"><input type="checkbox" id="D_showUsed"${D.showUsed ? ' checked' : ''}> แสดงตาราง "น้ำหนักบรรทุกที่ใช้คำนวณในโครงการนี้" (ค่าจริงจากโมเดล)</label>`;
   h += `<h3>แนวกริด</h3><div class="note">แนวตั้ง (เลขบนสุด) ระยะ x จากแนวแรก</div>`;
   m.grid.x.forEach((g, i) => { h += `<div class="gridrow"><input data-gx="${i}" data-k="n" type="text" value="${esc(g.n)}"><input data-gx="${i}" data-k="v" type="number" step="0.01" value="${g.v}"><button data-gxdel="${i}">×</button></div>`; });
   h += `<button id="addGx">+ แนวกริดเลข</button><div class="note" style="margin-top:8px">แนวนอน (ตัวอักษรด้านข้าง) ระยะ y</div>`;
@@ -319,20 +305,7 @@ function renderGeneral() {
   const num = (id, key) => { const e = $('#' + id); e.onchange = () => { const v = readNum(e, S.model.loads[key], { min0: true }); if (v == null) return; snapshot(); S.model.loads[key] = v; commit(); }; };
   ['finish', 'LL', 'wallWeight', 'wallHeight', 'concrete'].forEach(k => num('L_' + k, k));
   $('#L_slabT').onchange = e => { const v = readNum(e.target, null, { pos: true }); if (v == null) return; snapshot(); S.model.loads.slabT = v / 100; commit(); };
-  $('#D_fc').onchange = e => { const v = readNum(e.target, S.model.design.fc, { pos: true }); if (v == null) return; snapshot(); S.model.design.fc = v; commit(); };
-  $('#D_codes').onchange = e => { snapshot(); S.model.design.codes = e.target.value; commit(); };
-  ['dl', 'll'].forEach(t => document.querySelectorAll(`[data-${t}]`).forEach(c => c.onchange = () => {
-    snapshot(); S.model.design[t] = [...document.querySelectorAll(`[data-${t}]`)].filter(x => x.checked).map(x => x.dataset[t]); commit(); }));
-  ['dlExtra', 'llExtra'].forEach(k => { $('#D_' + k).onchange = e => { snapshot(); S.model.design[k] = e.target.value; commit(); }; });
-  ['det_dl', 'det_ll'].forEach(id => { $('#' + id).ontoggle = e => { S.detOpen = Object.assign(S.detOpen || {}, { [id]: e.target.open }); }; });
-  $('#D_showUsed').onchange = e => { snapshot(); S.model.design.showUsed = e.target.checked; commit(); };
-  document.querySelectorAll('[data-bar]').forEach(c => c.onchange = () => {
-    const bars = Object.keys(E.STEEL_FY).filter(g => document.querySelector(`[data-bar="${g}"]`).checked);
-    if (!bars.length) { alert('เลือกเหล็กเสริมอย่างน้อย 1 ชนิด'); c.checked = true; return; }
-    snapshot(); S.model.design.bars = bars; commit(); });
-  $('#g_date').onchange = e => { snapshot(); S.model.meta.date = e.target.value || ''; commit(); };
-  $('#g_dateToday').onclick = () => { if (!S.model.meta.date) return; snapshot(); S.model.meta.date = ''; commit(); };
-  ['name', 'owner', 'location', 'engineer', 'license'].forEach(k => { $('#g_' + k).onchange = e => { snapshot(); S.model.meta[k] = e.target.value.trim(); commit(); }; });
+  $('#g_openProj').onclick = openProject;
   document.querySelectorAll('[data-gx],[data-gy]').forEach(inp => {
     inp.onchange = () => {
       const isX = inp.dataset.gx != null, i = +(isX ? inp.dataset.gx : inp.dataset.gy), arr = isX ? S.model.grid.x : S.model.grid.y;
@@ -346,6 +319,44 @@ function renderGeneral() {
   $('#addGx').onclick = () => { snapshot(); const a = S.model.grid.x; a.push({ n: String(a.length + 1), v: a.length ? r2(a[a.length - 1].v + 3) : 0 }); commit(); };
   $('#addGy').onclick = () => { snapshot(); const a = S.model.grid.y; a.push({ n: String.fromCharCode(65 + a.length % 26), v: a.length ? r2(a[a.length - 1].v + 3) : 0 }); commit(); };
 }
+function renderProject() {
+  const pg = $('#projPage'); if (!pg || pg.hidden) return;
+  if (S.ppKeep) { S.ppKeep = false; return; }   // แก้ช่องข้อความ: ไม่วาดใหม่ เพื่อให้กด Tab ไปช่องถัดไปได้
+  const m = S.model, L = m.loads;
+  const META = [['name', 'ชื่อโครงการ'], ['owner', 'ชื่อเจ้าของ'], ['location', 'สถานที่ก่อสร้าง'], ['engineer', 'วิศวกรโยธา'], ['license', 'เลขทะเบียน กว.']];
+  let a = `<h3>ข้อมูลโครงการ</h3><p class="note">แสดงที่หน้าปก หัวกระดาษ และช่องลงชื่อวิศวกรผู้ออกแบบท้ายทุกหน้าของรายการคำนวณ</p><div class="f">${META.map(([k, t]) => `<label>${t}</label><input id="g_${k}" type="text" value="${esc(m.meta[k] || '')}"${k === 'license' ? ' placeholder="เช่น ภย.12345 (ไม่บังคับ)"' : ''}>`).join('')}<label>วันที่เอกสาร</label><span><input id="g_date" type="date" value="${esc(m.meta.date || '')}"> <button id="g_dateToday" title="ใช้วันที่ของวันที่เปิดเอกสาร">ใช้วันปัจจุบัน</button></span></div><p class="note">ว่าง = ใช้วันที่ที่เปิดรายการคำนวณ</p>`;
+  const D = m.design, dp = E.designParams(D);
+  a += `<h3>วัสดุและหน่วยแรงใช้งาน</h3><div class="f">
+    ${field("fc' คอนกรีต 28 วัน ทรงกระบอก (ksc)", 'D_fc', D.fc, 'number', 1)}
+    <label>เหล็กเสริม</label><div>${Object.keys(E.STEEL_FY).map(g => `<label class="chk"><input type="checkbox" data-bar="${g}"${D.bars.includes(g) ? ' checked' : ''}> ${g}</label>`).join(' ')}</div>
+    <label>หน่วยแรงใช้งาน</label><div class="calc">fc = ${fmt(dp.fc, 2)} , vc = ${fmt(dp.vc, 2)} ksc , n = ${fmt(dp.n, 2)}</div>
+</div>
+    <table class="ppt"><tr><th>เหล็ก</th><th>fy</th><th>fs = 0.5fy</th><th>k</th><th>j</th><th>R</th></tr>${dp.steel.map(s => `<tr><td>${s.grade}</td><td>${fmt(s.fy)}</td><td>${fmt(s.fs)}</td><td>${fmt(s.k, 3)}</td><td>${fmt(s.j, 3)}</td><td>${fmt(s.R, 3)}</td></tr>`).join('')}</table>`;
+  let b = `<h3>มาตรฐานอ้างอิงในการออกแบบ <small>(บรรทัดละ 1 รายการ)</small></h3><textarea id="D_codes" rows="9">${esc(D.codes)}</textarea>
+    <p class="note">ใช้แสดงในหน้าปกและหน้า Design Criteria ของรายการคำนวณ ไม่มีผลต่อการคำนวณแรง</p>
+    <h3>Loading Condition (ติ๊กรายการที่จะแสดงในหน้า Design Criteria)</h3>
+    <div class="ppbox"><h4>Dead Load : เลือก ${D.dl.length} / ${E.DL_LIB.length} รายการ</h4><div class="libl">${E.DL_LIB.map(x => `<label class="chk"><input type="checkbox" data-dl="${x.k}"${D.dl.includes(x.k) ? ' checked' : ''}> ${esc(x.name)} <small>${fmt(x.k === 'rc' ? L.concrete : x.v)} ${x.u}</small></label>`).join('')}</div>
+      <label class="note">เพิ่มเอง (บรรทัดละรายการ: ชื่อ = ค่า หน่วย ; ไม่ใส่หน่วย = kg./m.²)</label><textarea id="D_dlExtra" rows="3" placeholder="เช่น กระเบื้องปูพื้น = 50">${esc(D.dlExtra)}</textarea></div>
+    <div class="ppbox"><h4>Live Load : เลือก ${D.ll.length} / ${E.LL_LIB.length} รายการ</h4><div class="libl">${E.LL_LIB.map(x => `<label class="chk"><input type="checkbox" data-ll="${x.k}"${D.ll.includes(x.k) ? ' checked' : ''}> ${esc(x.name)} <small>${fmt(x.v)}</small></label>`).join('')}</div>
+      <label class="note">เพิ่มเอง (บรรทัดละรายการ: ชื่อ = ค่า หน่วย)</label><textarea id="D_llExtra" rows="3" placeholder="เช่น ดาดฟ้า = 200">${esc(D.llExtra)}</textarea></div>
+    <label class="chk" style="white-space:normal"><input type="checkbox" id="D_showUsed"${D.showUsed ? ' checked' : ''}> แสดงตาราง "น้ำหนักบรรทุกที่ใช้คำนวณในโครงการนี้" (ค่าจริงจากโมเดล)</label>`;
+  $('#ppLeft').innerHTML = a; $('#ppRight').innerHTML = b;
+  $('#D_fc').onchange = e => { const v = readNum(e.target, S.model.design.fc, { pos: true }); if (v == null) return; snapshot(); S.model.design.fc = v; commit(); };
+  $('#D_codes').onchange = e => { snapshot(); S.ppKeep = true; S.model.design.codes = e.target.value; commit(); };
+  ['dl', 'll'].forEach(t => document.querySelectorAll(`[data-${t}]`).forEach(c => c.onchange = () => {
+    snapshot(); S.model.design[t] = [...document.querySelectorAll(`[data-${t}]`)].filter(x => x.checked).map(x => x.dataset[t]); commit(); }));
+  ['dlExtra', 'llExtra'].forEach(k => { $('#D_' + k).onchange = e => { snapshot(); S.ppKeep = true; S.model.design[k] = e.target.value; commit(); }; });
+  $('#D_showUsed').onchange = e => { snapshot(); S.model.design.showUsed = e.target.checked; commit(); };
+  document.querySelectorAll('[data-bar]').forEach(c => c.onchange = () => {
+    const bars = Object.keys(E.STEEL_FY).filter(g => document.querySelector(`[data-bar="${g}"]`).checked);
+    if (!bars.length) { alert('เลือกเหล็กเสริมอย่างน้อย 1 ชนิด'); c.checked = true; return; }
+    snapshot(); S.model.design.bars = bars; commit(); });
+  $('#g_date').onchange = e => { snapshot(); S.ppKeep = true; S.model.meta.date = e.target.value || ''; commit(); };
+  $('#g_dateToday').onclick = () => { if (!S.model.meta.date) return; snapshot(); S.model.meta.date = ''; commit(); };
+  ['name', 'owner', 'location', 'engineer', 'license'].forEach(k => { $('#g_' + k).onchange = e => { snapshot(); S.ppKeep = true; S.model.meta[k] = e.target.value.trim(); commit(); }; });
+}
+function openProject() { $('#projPage').hidden = false; renderProject(); }
+function closeProject() { $('#projPage').hidden = true; }
 
 function bindId(id, obj, arr, key, label) {   // แก้รหัส: ห้ามว่าง ห้ามซ้ำ
   const inp = $('#' + id);
@@ -582,6 +593,7 @@ const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</
 <li><b>เลือกหลายรายการ</b>: Shift+คลิก (หรือ Ctrl+คลิก) เพิ่ม/เอาออกทีละชิ้น, Shift+ลากกรอบ: ลากไปทางขวา = เลือกเฉพาะที่อยู่ในกรอบทั้งชิ้น ลากไปทางซ้าย = แตะกรอบก็เลือก, Ctrl+A เลือกทั้งหมด แล้วแก้กลุ่ม/ขนาดคาน ผนัง ขนาดเสา ความหนาพื้น หรือลบพร้อมกันในแท็บ “รายการที่เลือก” ในคานเดี่ยวมีปุ่มเลือกทุกคานกลุ่มเดียวกัน/ขนาดเดียวกัน</li>
 <li><b>ลากย้าย</b> (เครื่องมือ “เลือก”): ลากเสาเพื่อย้าย, ลากปลายคานเพื่อยืด/หดคาน (คานนอนเลื่อนแนว x คานตั้งเลื่อนแนว y) ตำแหน่งจะ snap เข้ากริด/ปลายคาน/เสา คานที่เลือกมีจุดจับสีขาวที่ปลาย ลากได้แม้อยู่ใต้เสา ตรงมุมที่คานชนกันจะเลือกคานตามทิศที่ลาก กด Esc ระหว่างลากเพื่อยกเลิก ย้อนกลับได้ด้วย Ctrl+Z<br><small>ย้ายเฉพาะชิ้นที่ลาก คาน/เสาที่ต่ออยู่ไม่ขยับตาม</small></li>
 <li>ดูผลที่แท็บ “ผลลัพธ์” คลิกคานเพื่อดูแผนภาพ M, V</li>
+<li>กด <b>ข้อมูลโครงการ</b> เปิดหน้าเต็มจอ กรอกชื่อโครงการ เจ้าของ สถานที่ วิศวกร วันที่ fc' เหล็กเสริม มาตรฐานอ้างอิง และเลือกรายการ Loading Condition ที่จะแสดงในรายการคำนวณ (Esc = ปิด)</li>
 <li>กด <b>รายการคำนวณ</b> เปิดเอกสารในแท็บใหม่ (ข้อมูล/สมมติฐาน, ผัง, น้ำหนักพื้น, น้ำหนักบนคาน, M-V ทุกแนวตามลำดับคำนวณ, สรุปตามกลุ่ม, แรงเสา, ตรวจสมดุล, ช่องลงชื่อ) แล้วกด “พิมพ์ / บันทึก PDF” เลือก “Save as PDF” กระดาษ A4 — ค่าในผังของเอกสารใช้ปุ่ม “แสดงค่า” ตามที่ตั้งไว้ (ถ้าเบราว์เซอร์บล็อกหน้าต่างใหม่ ให้อนุญาต pop-up)</li></ol>
 <h3>หลักการคำนวณ</h3><ul>
 <li>พื้นสำเร็จรูป: คานที่รับปลายแผ่นแต่ละข้างได้ w·L/2 คานที่ขนานทิศพาดไม่ได้รับ</li>
@@ -594,7 +606,7 @@ const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</
 
 function update() {
   S.res = E.analyze(S.model);
-  draw(); renderGeneral(); renderProps(); renderResults();
+  draw(); renderGeneral(); renderProps(); renderResults(); renderProject();
   $('#tab-help').innerHTML = HELP + `<p class="note">PlanBeam เวอร์ชัน ${VER.version} (อัปเดต ${VER.date}) · ดูประวัติการปรับปรุงใน CHANGELOG.md</p>`;
   const hints = { select: 'คลิกเพื่อเลือก · ลากเสาหรือปลายคานเพื่อย้าย · Shift+คลิก/Shift+ลากกรอบ = เลือกหลายรายการ · ลากพื้นหลังเพื่อเลื่อน · ลูกกลิ้ง = ซูม', beam: S.draft ? 'คลิกจุดจบของคาน (Esc ยกเลิก)' : 'คลิกจุดเริ่มต้นของคาน', column: 'คลิกตำแหน่งเสา', slab: S.draft ? 'คลิกมุมตรงข้ามของพื้น' : 'คลิกมุมแรกของพื้น' };
   const hint = $('#hint'); hint.dataset.base = hints[S.tool]; if (!hint.classList.contains('flash')) hint.textContent = hints[S.tool];
@@ -851,9 +863,15 @@ function wire() {
   };
   $('#btnCsv').onclick = exportCsv;
   $('#btnReport').onclick = openReport;
+  $('#btnProject').onclick = openProject;
+  $('#ppClose').onclick = $('#ppClose2').onclick = closeProject;
+  $('#ppReport').onclick = openReport;
+  $('#projPage').onclick = e => { if (e.target.id === 'projPage') closeProject(); };
   window.addEventListener('keydown', e => {
-    if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
     const k = e.key.toLowerCase();
+    if (!$('#projPage').hidden && k === 'escape') { closeProject(); return; }
+    if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+    if (!$('#projPage').hidden && !(e.ctrlKey || e.metaKey)) return;   // หน้าข้อมูลโครงการเปิดอยู่: ไม่ใช้ปุ่มลัดของผัง (ยกเว้น Ctrl+Z/Y)
     if ((e.ctrlKey || e.metaKey) && k === 'a') { e.preventDefault(); selectAll(); setTab('props'); update(); }
     else if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
     else if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); }
