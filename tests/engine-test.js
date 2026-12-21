@@ -190,6 +190,10 @@ const G = (r, name) => r.groups[name];
   eq('SD30 fs', d.steel[1].fs, 1500, 0); eq('SD30 k', d.steel[1].k, 0.3073117949, 1e-8); eq('SD30 R', d.steel[1].R, 8.947288016, 1e-6);
   const nm = E.normalizeModel({ beams: [] }).model.design;
   ok('ไฟล์เก่าได้เกณฑ์ออกแบบค่าตั้งต้น', nm.fc === 173 && nm.bars.join() === 'SR24,SD30' && nm.codes.length > 0);
+  ok('มาตรฐานอ้างอิงตั้งต้น 13 รายการ', nm.codes.split('\n').length === 13 && nm.codes.startsWith('กฎกระทรวง'));
+  const oldList = ['วิศวกรรมสถานแห่งประเทศไทย (ว.ส.ท.) สำหรับอาคารคอนกรีตเสริมเหล็ก (วิธีกำลังวัสดุ)', 'วิศวกรรมสถานแห่งประเทศไทย (ว.ส.ท.) สำหรับอาคารเหล็กรูปพรรณ', 'American Concrete Institute (ACI 318-99)', 'ข้อบัญญัติกรุงเทพมหานคร เรื่อง ควบคุมอาคาร พ.ศ. 2544', 'กฎกระทรวงกำหนดการออกแบบโครงสร้างอาคารและลักษณะและคุณสมบัติของวัสดุที่ใช้ในงานโครงสร้างอาคาร พ.ศ. 2566'].join('\n');
+  ok('รายการตั้งต้นรุ่นก่อนเปลี่ยนเป็นรายการใหม่', E.normalizeModel({ beams: [], design: { codes: oldList } }).model.design.codes === nm.codes);
+  ok('รายการที่ผู้ใช้แก้เองคงไว้', E.normalizeModel({ beams: [], design: { codes: 'ก\nข' } }).model.design.codes === 'ก\nข');
   const bad = E.normalizeModel({ beams: [], design: { fc: -5, bars: ['XX'] } });
   ok('fc ติดลบ/เกรดเหล็กไม่รู้จัก → ค่าตั้งต้น', bad.model.design.fc === 173 && bad.model.design.bars.join() === 'SR24,SD30' && bad.notes.length > 0);
 }

@@ -301,7 +301,7 @@ function renderGeneral() {
     ${field("fc' คอนกรีต 28 วัน ทรงกระบอก (ksc)", 'D_fc', D.fc, 'number', 1)}
     <label>เหล็กเสริม</label><div>${Object.keys(E.STEEL_FY).map(g => `<label class="chk"><input type="checkbox" data-bar="${g}"${D.bars.includes(g) ? ' checked' : ''}> ${g}</label>`).join(' ')}</div>
     <label>หน่วยแรงใช้งาน</label><div class="calc">fc = ${fmt(dp.fc, 2)} , vc = ${fmt(dp.vc, 2)} ksc , n = ${fmt(dp.n, 2)}<br>${dp.steel.map(s => `${s.grade}: fs ${fmt(s.fs)} , R ${fmt(s.R, 2)}`).join(' ; ')}</div>
-    <label>มาตรฐานอ้างอิง<br><small>(บรรทัดละ 1 รายการ)</small></label><textarea id="D_codes" rows="6">${esc(D.codes)}</textarea></div>
+    <label>มาตรฐานอ้างอิง<br><small>(บรรทัดละ 1 รายการ)</small></label><textarea id="D_codes" rows="10">${esc(D.codes)}</textarea></div>
     <p class="note">ใช้แสดงในหน้าปกและหน้า Design Criteria ของรายการคำนวณ ไม่มีผลต่อการคำนวณแรง</p>`;
   h += `<h3>แนวกริด</h3><div class="note">แนวตั้ง (เลขบนสุด) ระยะ x จากแนวแรก</div>`;
   m.grid.x.forEach((g, i) => { h += `<div class="gridrow"><input data-gx="${i}" data-k="n" type="text" value="${esc(g.n)}"><input data-gx="${i}" data-k="v" type="number" step="0.01" value="${g.v}"><button data-gxdel="${i}">×</button></div>`; });
@@ -899,7 +899,7 @@ function openReport() {
   const lineNo = new Map(); r.order.forEach((ln, k) => lineNo.set(ln, k + 1));
   const lineRef = name => { const ln = r.lines.find(l => l.name === name); return ln ? `แนว ${lineNo.get(ln)}` : esc(name); };
   let h = '';
-  const M = m.meta, D = m.design, dp = E.designParams(D), codes = String(D.codes || '').split('\n').map(s => s.trim()).filter(Boolean);
+  const M = m.meta, D = m.design, dp = E.designParams(D), codes = String(D.codes || '').split('\n').map(s => s.trim().replace(/^\d+\s*[.)]\s*/, '')).filter(Boolean);
   // หน้าปก
   h += `<section class="cover"><div class="ct">รายการคำนวณและออกแบบ</div><div class="cp">${esc(M.name)}</div>
     <table class="ckv"><tr><th>ชื่อเจ้าของโครงการ :</th><td colspan="2">${esc(M.owner || '')}</td></tr>
@@ -907,7 +907,7 @@ function openReport() {
     <tr><th>วิศวกรผู้ออกแบบ :</th><td>${esc(M.engineer || '')}</td><td>${esc(M.license || '')}</td></tr>
     <tr><th>ทฤษฎีในการออกแบบ :</th><td colspan="2">หน่วยแรงใช้งาน (Working Stress Design)</td></tr>
     <tr><th>วันที่ :</th><td colspan="2">${today}</td></tr></table>
-    <h3>มาตรฐานอ้างอิงในการออกแบบ</h3><ul>${codes.map(c => `<li>${esc(c)}</li>`).join('')}</ul>
+    <h3>มาตรฐานอ้างอิงในการออกแบบ</h3><ol>${codes.map(c => `<li>${esc(c)}</li>`).join('')}</ol>
     <h3>หน่วยที่ใช้ออกแบบ</h3><table class="units">${[['หน่วยความยาว', 'เมตร (m.)'], ['หน่วยน้ำหนัก', 'กิโลกรัม (kg.) , ตัน (Ton.)'], ['หน่วยแรง (หน่วยแรงวัสดุ)', 'กิโลกรัมต่อตารางเซนติเมตร (ksc.)'], ['น้ำหนักแผ่', 'กิโลกรัมต่อตารางเมตร (kg./m.²) , กิโลกรัมต่อเมตร (kg./m.)'], ['แรงดัด', 'กิโลกรัม-เมตร (kg.-m.)'], ['แรงเฉือน', 'กิโลกรัม (kg.)']].map(([a, b]) => `<tr><td>${a}</td><td>=</td><td>${b}</td></tr>`).join('')}</table>
     <p class="cnote">******* หากในรายการคำนวณไม่ได้ระบุหน่วย ให้ใช้หน่วย Metric *******</p></section>`;
   // หัวกระดาษของหน้าเกณฑ์ออกแบบ
@@ -926,6 +926,7 @@ function openReport() {
     ${kv('Elastic Modulus of Steel', 'Es', n(dp.Es), 'ksc.')}${kv('Elastic Modulus of Concrete', "Ec = 15,120 √fc'", n(dp.Ec), 'ksc.')}${kv('Modular ratio', 'n = Es / Ec', n(dp.n, 2), '')}</table>
     <table><tr><th class="l">Design Parameter</th>${dp.steel.map(s => `<th>${s.grade}</th>`).join('')}<th></th></tr>
     ${[['Yield stress , fy', 'fy', 0, 'ksc.'], ['Allowable Stress of Steel , fs = 0.5 fy', 'fs', 0, 'ksc.'], ['k = 1 / (1 + fs / (n·fc))', 'k', 3, ''], ['j = 1 − k/3', 'j', 3, ''], ['R = 0.5·fc·k·j', 'R', 3, 'ksc.']].map(([t, key, d, u]) => `<tr><td class="l">${t}</td>${dp.steel.map(s => td(n(s[key], d))).join('')}<td class="l">${u}</td></tr>`).join('')}</table>
+    ${pgFoot()}</section><section class="pg crit">${pgHead()}<h1 class="ctr">Structure Design Criteria</h1>
     <h2>2. Loading Condition</h2><h3>2.1 Dead Load</h3><table class="crt">
     ${kv('DL.', 'คอนกรีตเสริมเหล็ก', n(L.concrete), 'kg./m.³')}${kv('DL.', `ผนัง (${n(L.wallWeight)} kg./m.² × สูง ${n(L.wallHeight, 2)} m.)`, n(L.wallWeight * L.wallHeight), 'kg./m.')}${kv('DL.', 'ตัวคาน = b × h × ' + n(L.concrete), '', 'kg./m.')}
     ${[...tUsed].map(([k, v]) => kv('DL.', `พื้น ${k} (${v.ids.map(esc).join(', ')})`, n(v.dl), 'kg./m.²')).join('')}</table>
@@ -1009,10 +1010,10 @@ function openReport() {
     .cols{display:grid;grid-template-columns:minmax(0,60fr) minmax(0,40fr);gap:8px}.cols table{width:100%}.ln{break-inside:avoid;page-break-inside:avoid;border-top:1px dashed #bbb;margin-top:8px}
     .pg{break-before:page;page-break-before:always}.lg{white-space:nowrap;margin-right:6px}.lg i{display:inline-block;width:16px;height:7px;border:1.5px solid;margin-right:3px;vertical-align:middle}
     .cover{text-align:center;padding-top:30mm;min-height:250mm}.cover .ct{font-size:30px;font-weight:700;margin-bottom:14px}.cover .cp{font-size:22px;color:#0b4f9c;border-bottom:2px solid #0b4f9c;display:inline-block;padding:0 24px 4px;margin-bottom:22px}
-    .cover h3,.cover ul,.cover .units{text-align:left;margin-left:12%}.cover ul{font-size:12px}.ckv{width:78%;margin:0 auto 10px}.ckv th,.ckv td{border:0;border-bottom:1px solid #999;text-align:left;padding:4px 6px}.ckv th{background:none;width:32%;text-align:right;border:0}
+    .cover h3,.cover ol,.cover .units{text-align:left;margin-left:8%}.cover ol{font-size:11.5px;margin-right:4%;padding-left:22px}.ckv{width:78%;margin:0 auto 10px}.ckv th,.ckv td{border:0;border-bottom:1px solid #999;text-align:left;padding:4px 6px}.ckv th{background:none;width:32%;text-align:right;border:0}
     .units{width:auto}.units td{border:0;text-align:left;padding:1px 8px}.cnote{margin-top:18px}
     .ph{margin-bottom:10px}.ph th,.ph td{border:0;text-align:left;background:none;padding:1px 4px}.ph th{width:12%}.ph td{border-bottom:1px dotted #888}.ph tr:first-child td:last-child{width:22%}
-    .pf{width:auto;margin:30px 0 0 auto}.pf th,.pf td{border:0;background:none;text-align:left;padding:1px 6px}.pf td{border-bottom:1px dotted #888;min-width:150px}
+    .pf{width:auto;margin:18px 0 0 auto;break-inside:avoid}.pf th,.pf td{border:0;background:none;text-align:left;padding:1px 6px}.pf td{border-bottom:1px dotted #888;min-width:150px}
     .ctr{text-align:center}.crit h3{margin-left:8px}.crt{width:auto;min-width:80%}.crt td{border:0;padding:1px 8px}
     .sign{margin-top:24px}.sign td{text-align:center;border:0;padding:12px}tr{break-inside:avoid}
     .bar{position:sticky;top:0;background:#fff;border-bottom:1px solid #ccc;padding:6px 0;margin-bottom:8px}.bar button{font:inherit;padding:4px 12px}
