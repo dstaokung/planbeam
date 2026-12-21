@@ -210,5 +210,47 @@ const G = (r, name) => r.groups[name];
   ok('รายการเพิ่มเอง: แยกชื่อ ค่า หน่วย', ex.length === 2 && ex[0].u === 'kg./m.²' && ex[1].v === 1000 && ex[1].u === 'kg./m.³');
 }
 
+// 20) หลายชั้น: เสาต่อกันตามตำแหน่ง, น้ำหนักตัวเสา, เสาบนคาน
+{
+  const lv = (name, o, height = null) => Object.assign({ name, height, loads: { slabT: 0.1, finish: 0, LL: 0, wallWeight: 0, wallHeight: 0, concrete: 0 }, beams: [], columns: [], slabs: [] }, o);
+  // ชั้น 2: คาน 4 ม. w=1000 บนเสา C1(0,0) C2(4,0); ชั้น 1: เหมือนกัน w=500, สูง 3 ม., เสา 0.2×0.3, concrete 2400
+  const b = { meta: { name: 't' }, levels: [
+    lv('ชั้นล่าง', { loads: { slabT: 0.1, finish: 0, LL: 0, wallWeight: 0, wallHeight: 0, concrete: 2400 },
+      beams: [beam('B1', 0, 0, 4, 0, 500, { b: 0.0001, h: 0.0001 })], columns: [Object.assign(col('C1', 0, 0), { cx: 0.2, cy: 0.3 }), col('C2', 4, 0)] }, 3),
+    lv('ชั้นบน', { beams: [beam('2B1', 0, 0, 4, 0, 1000)], columns: [col('2C1', 0, 0), col('2C2', 4, 0)] }, 3) ] };
+  const nb = E.normalizeBuilding(b);
+  ok('normalizeBuilding อ่าน 2 ชั้น', nb.building.levels.length === 2 && nb.building.levels[1].name === 'ชั้นบน' && nb.building.levels[0].height === 3);
+  const r = E.analyzeBuilding(nb.building);
+  const st = (i, id) => r.levels[i].stack.find(s => s.col.id === id);
+  eq('ชั้นบน: N = R = 2000', st(1, '2C1').N, 2000, 1e-6);
+  const c1 = st(0, 'C1'), wSelfBeam = 0.0001 * 0.0001 * 2400 * 2;
+  eq('ชั้นล่าง: แรงจากชั้นบน 2000', c1.above, 2000, 1e-6);
+  eq('ชั้นล่าง: น้ำหนักเสา 0.2×0.3×3×2400 = 432', c1.sw, 432, 1e-6);
+  eq('ชั้นล่าง: N = R + บน + เสา', c1.N, 1000 + wSelfBeam + 2000 + 432, 1e-6);
+  eq('แรงลงฐานรากรวม = น้ำหนักทั้งหมด', r.footing, r.total, 1e-6);
+  ok('สมดุลทั้งอาคารไม่มีคำเตือน', r.warnings.length === 0);
+  ok('ตารางรวม 2 ตำแหน่ง ต่อกันข้ามชั้น', r.rows.length === 2 && r.rows[0].at[0] && r.rows[0].at[1] && r.rows[0].base != null);
+  // ไม่ใส่ความสูง -> ไม่คิดน้ำหนักเสา
+  const nb2 = E.normalizeBuilding(JSON.parse(JSON.stringify(b))); nb2.building.levels[0].height = null;
+  eq('ไม่มีความสูง -> น้ำหนักเสา 0', E.analyzeBuilding(nb2.building).levels[0].stack.find(s => s.col.id === 'C1').sw, 0, 1e-9);
+  // เสาบนคาน: ชั้นบนมีเสาที่ (2,0) ไม่มีเสาชั้นล่าง -> แรงจุดกลางคานชั้นล่าง
+  const b3 = { levels: [
+    lv('1', { beams: [beam('B1', 0, 0, 4, 0, 0)], columns: [col('C1', 0, 0), col('C2', 4, 0)] }),
+    lv('2', { beams: [beam('2B1', 2, 0, 2, 3, 1000)], columns: [col('P1', 2, 0), col('P2', 2, 3)] }) ] };
+  const r3 = E.analyzeBuilding(E.normalizeBuilding(b3).building);
+  eq('เสาบนคาน: P = 1500 ลงกลางคาน -> C1 = 750', r3.levels[0].stack.find(s => s.col.id === 'C1').N, 750, 1e-6);
+  ok('เสาบนคานอีกต้นไม่มีที่รองรับ -> คำเตือน', r3.levels[0].warnings.some(w => w.includes('P2')));
+  const ln = r3.levels[0].lines[0];
+  ok('แรงจุดจากเสาชั้นบนแสดงใน points', ln.points.some(p => p.ext && p.P === 1500 && p.from.includes('P1')));
+  eq('M+ กลางคาน PL/4 = 1500', r3.levels[0].groups.B1.mp, 1500, 1e-6);
+  // ไฟล์ชั้นเดียวรุ่นก่อน -> 1 ชั้น ผลเท่าเดิม
+  const ex = require('../examples/ground-floor.json');
+  const one = E.normalizeBuilding(ex);
+  ok('ไฟล์ชั้นเดียวแปลงเป็น 1 ชั้น ไม่มีหมายเหตุ', one.building.levels.length === 1 && one.notes.length === 0);
+  eq('ไฟล์ชั้นเดียว: แรงลงฐานรากเท่าผลรวมเดิม', E.analyzeBuilding(one.building).footing, E.analyze(ex).totalReact, 1e-6);
+  let threw = false; try { E.normalizeBuilding({ levels: [] }); } catch (e) { threw = true; } ok('levels ว่าง -> error', threw);
+  ok('defaultBuilding มี 1 ชั้น', E.defaultBuilding().levels.length === 1);
+}
+
 console.log(fail ? `FAIL engine-test: ผิด ${fail} จาก ${pass + fail}` : `OK engine-test: ผ่าน ${pass} รายการ`);
 if (fail) process.exitCode = 1;
