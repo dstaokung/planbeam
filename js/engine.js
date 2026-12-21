@@ -41,7 +41,40 @@
     'ข้อบัญญัติกรุงเทพมหานคร เรื่อง ควบคุมอาคาร พ.ศ. 2544',
     'กฎกระทรวงกำหนดการออกแบบโครงสร้างอาคารและลักษณะและคุณสมบัติของวัสดุที่ใช้ในงานโครงสร้างอาคาร พ.ศ. 2566'
   ].join('\n');
-  const DEFAULT_DESIGN = { fc: 173, bars: ['SR24', 'SD30'], Es: 2040000, codes: DEFAULT_CODES.join('\n') };
+  /* คลังน้ำหนักบรรทุกสำหรับหน้า Loading Condition (จากไฟล์ RC_Design_Database) : k = รหัสอ้างอิงที่บันทึกในไฟล์ */
+  const DL_LIB = [
+    { k: 'rc', name: 'คอนกรีตเสริมเหล็ก', v: 2400, u: 'kg./m.³' }, { k: 'steel', name: 'เหล็ก', v: 7850, u: 'kg./m.³' },
+    { k: 'wood', name: 'ไม้', v: 480, u: 'kg./m.³' }, { k: 'brick', name: 'อิฐ', v: 1900, u: 'kg./m.³' }, { k: 'water', name: 'น้ำ', v: 1000, u: 'kg./m.³' },
+    { k: 'clay_half', name: 'อิฐมอญครึ่งแผ่น', v: 180, u: 'kg./m.²' }, { k: 'clay_full', name: 'อิฐมอญเต็มแผ่น', v: 360, u: 'kg./m.²' },
+    { k: 'aac_half', name: 'อิฐมวลเบาครึ่งแผ่น', v: 90, u: 'kg./m.²' }, { k: 'aac_full', name: 'อิฐมวลเบาเต็มแผ่น', v: 180, u: 'kg./m.²' },
+    { k: 'block_half', name: 'อิฐบล็อกครึ่งแผ่น', v: 100, u: 'kg./m.²' }, { k: 'block_full', name: 'อิฐบล็อกเต็มแผ่น', v: 200, u: 'kg./m.²' },
+    { k: 'light', name: 'ผนังเบา', v: 40, u: 'kg./m.²' }, { k: 'zinc', name: 'สังกะสี', v: 5, u: 'kg./m.²' },
+    { k: 'corr_s', name: 'กระเบื้องลูกฟูกลอนเล็ก', v: 12, u: 'kg./m.²' }, { k: 'corr_l', name: 'กระเบื้องลูกฟูกลอนใหญ่', v: 17, u: 'kg./m.²' },
+    { k: 'tile_dbl', name: 'กระเบื้องลอนคู่', v: 14, u: 'kg./m.²' }, { k: 'cpac', name: 'กระเบื้องซีแพคโมเนีย', v: 50, u: 'kg./m.²' },
+    { k: 'metal', name: 'Metal Sheet', v: 10, u: 'kg./m.²' }, { k: 'shingle', name: 'Shingle Roof', v: 20, u: 'kg./m.²' }
+  ];
+  const LL_LIB = [
+    ['หลังคา', 50], ['กันสาด หรือ หลังคาคอนกรีต', 100], ['ที่พักอาศัย รวม', 200], ['โรงเรียนอนุบาล', 150], ['ห้องน้ำ ห้องส้วม', 150],
+    ['ห้องนอน ห้องนั่งเล่น ห้องน้ำ ห้องแต่งตัว อาคารพักอาศัยรวม', 200], ['โรงแรม', 200], ['สำนักงาน', 250], ['ธนาคาร', 250],
+    ['อาคารพาณิชย์', 300], ['มหาวิทยาลัย หรือ โรงเรียน', 300], ['ห้องโถง บันได ทางเดินของอาคารชุด', 300],
+    ['ห้องโถง บันได ทางเดินหอพัก อาคารอยู่อาศัยรวม', 400], ['ห้องโถง บันได ทางเดินโรงแรม', 300], ['ทางเดินของโรงพยาบาล', 300],
+    ['ห้องโถง บันได ทางเดินสำนักงาน', 300], ['ห้องโถง บันได ทางเดินธนาคาร', 300], ['ห้างสรรพสินค้า', 400], ['โรงมหรสพ', 400],
+    ['หอประชุม', 400], ['ภัตตาคาร', 400], ['ที่จอดรถหรือเก็บรถยนต์นั่ง', 400], ['ห้องโถง บันได ทางเดินของอาคารพาณิชย์', 400],
+    ['ห้องโถง บันได ทางเดินมหาวิทยาลัย หรือ โรงเรียน', 400], ['คลังสินค้า', 500], ['พิพิธภัณฑ์', 500], ['อัฒจันทร์', 500],
+    ['โรงงานอุตสาหกรรม', 500], ['โรงพิมพ์', 500], ['ห้องเก็บเอกสารและพัสดุ', 500], ['ห้องโถง บันได ทางเดินห้างสรรพสินค้า', 500],
+    ['ห้องโถง บันได ทางเดินโรงมหรสพ', 500], ['ห้องโถง บันได ทางเดินหอประชุม', 500], ['ห้องโถง บันได ทางเดินภัตตาคาร', 500],
+    ['ห้องโถง บันได ทางเดินหอสมุด', 500], ['ห้องเก็บหนังสือของหอสมุด', 600], ['ที่จอดหรือเก็บรถยนต์บรรทุกเปล่าและรถอื่น', 800],
+    ['ที่พักอาศัยรวม (ห้องนอน)', 200], ['บันได ทางเดิน อาคารพักอาศัยรวม', 400]
+  ].map(([name, v], i) => ({ k: 'L' + String(i + 1).padStart(2, '0'), name, v, u: 'kg./m.²' }));
+  /* รายการเพิ่มเอง: บรรทัดละรายการ "ชื่อ = ค่า หน่วย" (หน่วยไม่ใส่ = kg./m.²) */
+  function parseLoadLines(text) {
+    return String(text || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+      const m = l.match(/^(.*?)\s*=\s*([\d.,]+)\s*(.*)$/); if (!m) return null;
+      const v = +m[2].replace(/,/g, ''); return Number.isFinite(v) ? { name: m[1].trim(), v, u: m[3].trim() || 'kg./m.²' } : null;
+    }).filter(Boolean);
+  }
+  const DEFAULT_DESIGN = { fc: 173, bars: ['SR24', 'SD30'], Es: 2040000, codes: DEFAULT_CODES.join('\n'),
+    dl: ['rc', 'steel', 'wood', 'brick', 'water', 'aac_half', 'aac_full', 'cpac', 'tile_dbl', 'light', 'metal'], ll: ['L01', 'L02', 'L06', 'L13'], dlExtra: '', llExtra: '', showUsed: true };
   /* ค่าหน่วยแรงใช้งาน (WSD) จาก fc' (ksc) และเกรดเหล็ก: fc = 0.375fc', vc = 0.29√fc', Ec = 15,120√fc', fs = 0.5fy */
   function designParams(d) {
     d = Object.assign({}, DEFAULT_DESIGN, d || {});
@@ -64,7 +97,7 @@
       level: { name: 'ชั้น 1', z: 0 },
       grid: { x: [], y: [] },
       loads: Object.assign({}, DEFAULT_LOADS),
-      design: Object.assign({}, DEFAULT_DESIGN, { bars: DEFAULT_DESIGN.bars.slice() }),
+      design: Object.assign({}, DEFAULT_DESIGN, { bars: DEFAULT_DESIGN.bars.slice(), dl: DEFAULT_DESIGN.dl.slice(), ll: DEFAULT_DESIGN.ll.slice() }),
       beams: [], columns: [], slabs: []
     };
   }
@@ -137,7 +170,11 @@
     const sd = src.design && typeof src.design === 'object' ? src.design : {};
     const design = { fc: pos(sd.fc) ? num(sd.fc) : DEFAULT_DESIGN.fc, Es: pos(sd.Es) ? num(sd.Es) : DEFAULT_DESIGN.Es,
       bars: Array.isArray(sd.bars) ? [...new Set(sd.bars.filter(g => STEEL_FY[g]))] : DEFAULT_DESIGN.bars.slice(),
-      codes: typeof sd.codes === 'string' && sd.codes.trim() !== OLD_DEFAULT_CODES ? sd.codes : DEFAULT_DESIGN.codes };
+      codes: typeof sd.codes === 'string' && sd.codes.trim() !== OLD_DEFAULT_CODES ? sd.codes : DEFAULT_DESIGN.codes,
+      dl: Array.isArray(sd.dl) ? DL_LIB.map(x => x.k).filter(k => sd.dl.includes(k)) : DEFAULT_DESIGN.dl.slice(),
+      ll: Array.isArray(sd.ll) ? LL_LIB.map(x => x.k).filter(k => sd.ll.includes(k)) : DEFAULT_DESIGN.ll.slice(),
+      dlExtra: typeof sd.dlExtra === 'string' ? sd.dlExtra : '', llExtra: typeof sd.llExtra === 'string' ? sd.llExtra : '',
+      showUsed: sd.showUsed !== false };
     if (sd.fc != null && !pos(sd.fc)) notes.push(`fc' = "${sd.fc}" ไม่ถูกต้อง ใช้ค่าตั้งต้น ${DEFAULT_DESIGN.fc} ksc`);
     if (!design.bars.length) design.bars = DEFAULT_DESIGN.bars.slice();
     return { model: { meta, level, grid, loads, design, beams, columns, slabs }, notes };
@@ -479,6 +516,6 @@
     return pts;
   }
 
-  const api = { analyze, diagram, defaultModel, normalizeModel, designParams, STEEL_FY, DEFAULT_DESIGN, slabEdges, slabDL, splitPoints, uncovered, solveBeam, near, EPS, SCHEMA };
+  const api = { analyze, diagram, defaultModel, normalizeModel, designParams, STEEL_FY, DEFAULT_DESIGN, DL_LIB, LL_LIB, parseLoadLines, slabEdges, slabDL, splitPoints, uncovered, solveBeam, near, EPS, SCHEMA };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BeamEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

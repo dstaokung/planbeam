@@ -57,3 +57,5 @@ button:disabled{opacity:.45;cursor:default;background:#fff}
 #hint.flash{background:#fff3cd;border-color:#f0d78a;color:#6b5d2f;font-weight:600}
 #tab-general textarea{width:100%;font:inherit;font-size:12px;box-sizing:border-box}
 .chk{white-space:nowrap;margin-right:8px;font-weight:normal}
+#tab-general details{margin:4px 0;border:1px solid #ddd;border-radius:4px;padding:4px 6px}#tab-general summary{cursor:pointer;font-weight:600}
+.libl{display:flex;flex-direction:column;gap:1px;margin:4px 0;max-height:260px;overflow:auto}.libl .chk{white-space:normal}.libl small{color:#777}

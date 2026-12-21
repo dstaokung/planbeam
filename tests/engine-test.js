@@ -198,5 +198,17 @@ const G = (r, name) => r.groups[name];
   ok('fc ติดลบ/เกรดเหล็กไม่รู้จัก → ค่าตั้งต้น', bad.model.design.fc === 173 && bad.model.design.bars.join() === 'SR24,SD30' && bad.notes.length > 0);
 }
 
+// 19) Loading Condition: คลังน้ำหนักและการเลือกแสดง
+{
+  ok('คลัง LL มี 39 รายการ (ตาม Excel)', E.LL_LIB.length === 39 && E.LL_LIB[0].name === 'หลังคา' && E.LL_LIB[0].v === 50);
+  ok('คลัง DL มีอิฐมวลเบาครึ่งแผ่น 90', E.DL_LIB.find(x => x.k === 'aac_half').v === 90);
+  const d = E.normalizeModel({ beams: [] }).model.design;
+  ok('ค่าตั้งต้น DL/LL ตามตัวอย่าง Excel', d.dl.length === 11 && d.ll.join() === 'L01,L02,L06,L13' && d.showUsed === true);
+  const d2 = E.normalizeModel({ beams: [], design: { dl: ['xx', 'steel'], ll: [], showUsed: false } }).model.design;
+  ok('รหัสที่ไม่รู้จักถูกตัด / เลือกว่างได้', d2.dl.join() === 'steel' && d2.ll.length === 0 && d2.showUsed === false);
+  const ex = E.parseLoadLines('กระเบื้องปูพื้น = 50\nถังน้ำ = 1,000 kg./m.³\nไม่มีเครื่องหมายเท่ากับ');
+  ok('รายการเพิ่มเอง: แยกชื่อ ค่า หน่วย', ex.length === 2 && ex[0].u === 'kg./m.²' && ex[1].v === 1000 && ex[1].u === 'kg./m.³');
+}
+
 console.log(fail ? `FAIL engine-test: ผิด ${fail} จาก ${pass + fail}` : `OK engine-test: ผ่าน ${pass} รายการ`);
 if (fail) process.exitCode = 1;

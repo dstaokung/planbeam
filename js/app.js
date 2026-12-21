@@ -302,7 +302,13 @@ function renderGeneral() {
     <label>เหล็กเสริม</label><div>${Object.keys(E.STEEL_FY).map(g => `<label class="chk"><input type="checkbox" data-bar="${g}"${D.bars.includes(g) ? ' checked' : ''}> ${g}</label>`).join(' ')}</div>
     <label>หน่วยแรงใช้งาน</label><div class="calc">fc = ${fmt(dp.fc, 2)} , vc = ${fmt(dp.vc, 2)} ksc , n = ${fmt(dp.n, 2)}<br>${dp.steel.map(s => `${s.grade}: fs ${fmt(s.fs)} , R ${fmt(s.R, 2)}`).join(' ; ')}</div>
     <label>มาตรฐานอ้างอิง<br><small>(บรรทัดละ 1 รายการ)</small></label><textarea id="D_codes" rows="10">${esc(D.codes)}</textarea></div>
-    <p class="note">ใช้แสดงในหน้าปกและหน้า Design Criteria ของรายการคำนวณ ไม่มีผลต่อการคำนวณแรง</p>`;
+    <p class="note">ใช้แสดงในหน้าปกและหน้า Design Criteria ของรายการคำนวณ ไม่มีผลต่อการคำนวณแรง</p>
+    <h3>Loading Condition (เลือกรายการที่แสดง)</h3>
+    <details id="det_dl"${(S.detOpen || {}).det_dl ? ' open' : ''}><summary>Dead Load : เลือก ${D.dl.length} / ${E.DL_LIB.length} รายการ</summary><div class="libl">${E.DL_LIB.map(x => `<label class="chk"><input type="checkbox" data-dl="${x.k}"${D.dl.includes(x.k) ? ' checked' : ''}> ${esc(x.name)} <small>${fmt(x.k === 'rc' ? L.concrete : x.v)} ${x.u}</small></label>`).join('')}</div>
+      <label class="note">เพิ่มเอง (บรรทัดละรายการ: ชื่อ = ค่า หน่วย ; ไม่ใส่หน่วย = kg./m.²)</label><textarea id="D_dlExtra" rows="3" placeholder="เช่น กระเบื้องปูพื้น = 50">${esc(D.dlExtra)}</textarea></details>
+    <details id="det_ll"${(S.detOpen || {}).det_ll ? ' open' : ''}><summary>Live Load : เลือก ${D.ll.length} / ${E.LL_LIB.length} รายการ</summary><div class="libl">${E.LL_LIB.map(x => `<label class="chk"><input type="checkbox" data-ll="${x.k}"${D.ll.includes(x.k) ? ' checked' : ''}> ${esc(x.name)} <small>${fmt(x.v)}</small></label>`).join('')}</div>
+      <label class="note">เพิ่มเอง (บรรทัดละรายการ: ชื่อ = ค่า หน่วย)</label><textarea id="D_llExtra" rows="3" placeholder="เช่น ดาดฟ้า = 200">${esc(D.llExtra)}</textarea></details>
+    <label class="chk" style="white-space:normal"><input type="checkbox" id="D_showUsed"${D.showUsed ? ' checked' : ''}> แสดงตาราง "น้ำหนักบรรทุกที่ใช้คำนวณในโครงการนี้" (ค่าจริงจากโมเดล)</label>`;
   h += `<h3>แนวกริด</h3><div class="note">แนวตั้ง (เลขบนสุด) ระยะ x จากแนวแรก</div>`;
   m.grid.x.forEach((g, i) => { h += `<div class="gridrow"><input data-gx="${i}" data-k="n" type="text" value="${esc(g.n)}"><input data-gx="${i}" data-k="v" type="number" step="0.01" value="${g.v}"><button data-gxdel="${i}">×</button></div>`; });
   h += `<button id="addGx">+ แนวกริดเลข</button><div class="note" style="margin-top:8px">แนวนอน (ตัวอักษรด้านข้าง) ระยะ y</div>`;
@@ -315,6 +321,11 @@ function renderGeneral() {
   $('#L_slabT').onchange = e => { const v = readNum(e.target, null, { pos: true }); if (v == null) return; snapshot(); S.model.loads.slabT = v / 100; commit(); };
   $('#D_fc').onchange = e => { const v = readNum(e.target, S.model.design.fc, { pos: true }); if (v == null) return; snapshot(); S.model.design.fc = v; commit(); };
   $('#D_codes').onchange = e => { snapshot(); S.model.design.codes = e.target.value; commit(); };
+  ['dl', 'll'].forEach(t => document.querySelectorAll(`[data-${t}]`).forEach(c => c.onchange = () => {
+    snapshot(); S.model.design[t] = [...document.querySelectorAll(`[data-${t}]`)].filter(x => x.checked).map(x => x.dataset[t]); commit(); }));
+  ['dlExtra', 'llExtra'].forEach(k => { $('#D_' + k).onchange = e => { snapshot(); S.model.design[k] = e.target.value; commit(); }; });
+  ['det_dl', 'det_ll'].forEach(id => { $('#' + id).ontoggle = e => { S.detOpen = Object.assign(S.detOpen || {}, { [id]: e.target.open }); }; });
+  $('#D_showUsed').onchange = e => { snapshot(); S.model.design.showUsed = e.target.checked; commit(); };
   document.querySelectorAll('[data-bar]').forEach(c => c.onchange = () => {
     const bars = Object.keys(E.STEEL_FY).filter(g => document.querySelector(`[data-bar="${g}"]`).checked);
     if (!bars.length) { alert('เลือกเหล็กเสริมอย่างน้อย 1 ชนิด'); c.checked = true; return; }
@@ -920,6 +931,9 @@ function openReport() {
     <tr><th>ชั้น</th><td>${esc(m.level && m.level.name || '-')}</td><th>วันที่</th><td>${today}</td></tr>
     <tr><th>โปรแกรม</th><td colspan="3">PlanBeam v${VER.version}</td></tr></table>`;
   const kv = (a, b, c, u) => `<tr><td class="l">${a}</td><td class="l">${b}</td><td>=</td><td>${c}</td><td class="l">${u}</td></tr>`;
+  // รายการน้ำหนักบรรทุกที่เลือกแสดง (คลังจาก Excel + รายการเพิ่มเอง) ; คอนกรีตใช้ค่าในโมเดล
+  const dlRows = [...E.DL_LIB.filter(x => D.dl.includes(x.k)).map(x => x.k === 'rc' ? { ...x, v: L.concrete } : x), ...E.parseLoadLines(D.dlExtra)];
+  const llRows = [...E.LL_LIB.filter(x => D.ll.includes(x.k)), ...E.parseLoadLines(D.llExtra)];
   // ตารางค่าน้ำหนักบรรทุกที่ใช้จริงในโมเดล
   const tUsed = new Map(), llUsed = new Map();
   m.slabs.forEach(s => { const sd = E.slabDL(s, L), dl = sd.DL, k = sd.custom ? `DL กำหนดเอง ${n(dl)}` : `หนา ${n(sd.t * 100, 1)} ซม.${sd.finish ? ` + ปูผิว/ฝ้า ${n(sd.finish)}` : ''}`;
@@ -933,10 +947,13 @@ function openReport() {
     <table><tr><th class="l">Design Parameter</th>${dp.steel.map(s => `<th>${s.grade}</th>`).join('')}<th></th></tr>
     ${[['Yield stress , fy', 'fy', 0, 'ksc.'], ['Allowable Stress of Steel , fs = 0.5 fy', 'fs', 0, 'ksc.'], ['k = 1 / (1 + fs / (n·fc))', 'k', 3, ''], ['j = 1 − k/3', 'j', 3, ''], ['R = 0.5·fc·k·j', 'R', 3, 'ksc.']].map(([t, key, d, u]) => `<tr><td class="l">${t}</td>${dp.steel.map(s => td(n(s[key], d))).join('')}<td class="l">${u}</td></tr>`).join('')}</table>
     </section><section class="pg crit">${docHead('เกณฑ์การออกแบบ (Structure Design Criteria) (ต่อ)')}
-    <h2>2. Loading Condition</h2><h3>2.1 Dead Load</h3><table class="crt">
+    <h2>2. Loading Condition</h2>
+    <h3>2.1 Dead Load</h3><table class="crt">${dlRows.map(x => kv('DL.', esc(x.name), n(x.v), esc(x.u))).join('') || '<tr><td class="l">-</td></tr>'}</table>
+    <h3>2.2 Live Load</h3><table class="crt">${llRows.map(x => kv('LL.', esc(x.name), n(x.v), esc(x.u))).join('') || '<tr><td class="l">-</td></tr>'}</table>
+    ${D.showUsed ? `<h3>2.3 น้ำหนักบรรทุกที่ใช้คำนวณในโครงการนี้</h3><table class="crt">
     ${kv('DL.', 'คอนกรีตเสริมเหล็ก', n(L.concrete), 'kg./m.³')}${kv('DL.', `ผนัง (${n(L.wallWeight)} kg./m.² × สูง ${n(L.wallHeight, 2)} m.)`, n(L.wallWeight * L.wallHeight), 'kg./m.')}${kv('DL.', 'ตัวคาน = b × h × ' + n(L.concrete), '', 'kg./m.')}
-    ${[...tUsed].map(([k, v]) => kv('DL.', `พื้น ${k} (${v.ids.map(esc).join(', ')})`, n(v.dl), 'kg./m.²')).join('')}</table>
-    <h3>2.2 Live Load</h3><table class="crt">${[...llUsed].map(([ll, ids]) => kv('LL.', `พื้น (${ids.map(esc).join(', ')})`, n(ll), 'kg./m.²')).join('') || kv('LL.', 'พื้น', n(L.LL), 'kg./m.²')}</table>
+    ${[...tUsed].map(([k, v]) => kv('DL.', `พื้น ${k} (${v.ids.map(esc).join(', ')})`, n(v.dl), 'kg./m.²')).join('')}
+    ${[...llUsed].map(([ll, ids]) => kv('LL.', `พื้น (${ids.map(esc).join(', ')})`, n(ll), 'kg./m.²')).join('') || kv('LL.', 'พื้น', n(L.LL), 'kg./m.²')}</table>` : ''}
     <h2>3. Load Combination (WSD)</h2><table><tr><th>LCB</th><th class="l">Description</th></tr><tr><td>1</td><td class="l">DL + LL (ค่าใช้งาน ไม่คูณ load factor)</td></tr></table>
     </section>`;
   // 1. ข้อมูลโครงการ
