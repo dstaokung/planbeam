@@ -2,6 +2,8 @@
 
 เว็บแอปคำนวณแรงในคานและเสา วิ่งในเบราว์เซอร์ล้วน ไม่มี server ไม่ต้องติดตั้งอะไร ข้อมูลอยู่ในเครื่อง
 
+**เปิดใช้งาน:** https://dstaokung.github.io/planbeam/
+
 ## ใช้งานบน GitHub Pages
 1. สร้าง repo ใหม่บน GitHub แล้วอัปโหลดไฟล์ทั้งหมดในโฟลเดอร์นี้ (ให้ `index.html` อยู่ราก repo)
 2. Settings → Pages → Source: `Deploy from a branch` → Branch `main` / `/ (root)`
