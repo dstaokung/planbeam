@@ -12,9 +12,10 @@
   /* รุ่นของโครงสร้างข้อมูลในไฟล์ .json (ไม่ใช่เวอร์ชันโปรแกรม)
    * schema 1: ชั้นเดียว { meta, level, grid, loads, beams, columns, slabs } ; loads.DL = DL พื้น (กก./ตร.ม.)
    * schema 2: DL พื้นคิดจากความหนา: loads.slabT (ม.) × concrete + loads.finish (วัสดุปูผิว/ฝ้า กก./ตร.ม.)
+   * schema 3: หลายชั้น { meta, grid, design, levels:[{ name, height, loads, beams, columns, slabs }] } levels[0] = ชั้นล่างสุด
    *           พื้นแต่ละแผ่นกำหนด t, finish เองได้ (DL ของแผ่นยังกำหนดตรง ๆ ได้ สำหรับพื้นพิเศษ)
    * (อนาคต: หลายชั้น จะแปลงไฟล์รุ่นก่อนให้อัตโนมัติใน normalizeModel) */
-  const SCHEMA = 2;
+  const SCHEMA = 3;
   const DEFAULT_LOADS = { slabT: 0.10, finish: 0, LL: 200, wallWeight: 110, wallHeight: 3, concrete: 2400 };
   /* เกณฑ์การออกแบบ (ใช้แสดงในรายการคำนวณ ไม่กระทบการคำนวณแรง) */
   const STEEL_FY = { SR24: 2400, SD30: 3000, SD40: 4000, SD50: 5000 };
@@ -89,6 +90,82 @@
     if (has(s.DL)) return { DL: +s.DL, t, finish: fin, custom: true };
     if (!has(t) && has(loads.DL)) return { DL: +loads.DL, t: NaN, finish: 0, custom: false };   // ข้อมูลรุ่นเก่าที่ยังไม่แปลง
     return { DL: t * loads.concrete + (+fin || 0), t, finish: +fin || 0, custom: false };
+  }
+
+
+  /* ===== หลายชั้น ===== */
+  const DEF_COL = 0.2;
+  // อ่านไฟล์ทั้งอาคาร: schema 3 (levels) หรือไฟล์ชั้นเดียวรุ่นก่อน -> { building, notes }
+  function normalizeBuilding(src) {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) throw new Error('ไม่ใช่ข้อมูลโครงการ PlanBeam');
+    let lvSrc;
+    if (Array.isArray(src.levels)) {
+      lvSrc = src.levels.filter(l => l && typeof l === 'object');
+      if (!lvSrc.length) throw new Error('ไม่พบชั้นในไฟล์');
+    } else {
+      if (!Array.isArray(src.beams) && !Array.isArray(src.columns) && !Array.isArray(src.slabs)) throw new Error('ไม่พบรายการคาน/เสา/พื้นในไฟล์');
+      lvSrc = [{ name: src.level && src.level.name, loads: src.loads, beams: src.beams, columns: src.columns, slabs: src.slabs }];
+    }
+    const notes = []; let top = null;
+    const levels = lvSrc.map((l, i) => {
+      const nm = (l.name == null || String(l.name).trim() === '') ? 'ชั้น ' + (i + 1) : String(l.name);
+      const r = normalizeModel({ meta: src.meta, grid: src.grid, design: src.design, level: { name: nm }, loads: l.loads,
+        beams: Array.isArray(l.beams) ? l.beams : [], columns: Array.isArray(l.columns) ? l.columns : [], slabs: Array.isArray(l.slabs) ? l.slabs : [] });
+      if (!top) { top = r.model; r.notes.forEach(n => notes.push(lvSrc.length > 1 ? `[${nm}] ${n}` : n)); }
+      else r.notes.forEach(n => { if (!/^(ตัดแนวกริด|fc')/.test(n)) notes.push(`[${nm}] ${n}`); });
+      let height = null;
+      if (l.height != null && l.height !== '') { if (Number.isFinite(+l.height) && +l.height > 0) height = +l.height; else notes.push(`[${nm}] ความสูงชั้น "${l.height}" ไม่ถูกต้อง (ไม่คิดน้ำหนักเสา)`); }
+      return { name: nm, height, loads: r.model.loads, beams: r.model.beams, columns: r.model.columns, slabs: r.model.slabs };
+    });
+    return { building: { meta: top.meta, grid: top.grid, design: top.design, levels }, notes };
+  }
+  function defaultBuilding() {
+    const m = defaultModel();
+    return { meta: m.meta, grid: m.grid, design: m.design, levels: [{ name: 'ชั้น 1', height: null, loads: m.loads, beams: [], columns: [], slabs: [] }] };
+  }
+  // โมเดลชั้นเดียวสำหรับ analyze()
+  function levelModel(b, i) {
+    const L = b.levels[i];
+    return { meta: b.meta, grid: b.grid, design: b.design, level: { name: L.name, z: 0 }, loads: L.loads, beams: L.beams, columns: L.columns, slabs: L.slabs };
+  }
+  // คำนวณทั้งอาคารจากชั้นบนลงล่าง: เสาต่อกันด้วยตำแหน่ง (x,y)
+  // N = แรงจากคานชั้นนี้ + แรงจากเสาชั้นบน + น้ำหนักตัวเสา (ขนาดเสาชั้นนี้ × ความสูงชั้นนี้)
+  // เสาชั้นบนที่ไม่มีเสาชั้นนี้รองรับ -> แรงจุดลงคานชั้นนี้
+  function analyzeBuilding(b) {
+    const n = b.levels.length, out = new Array(n); let above = [];
+    for (let i = n - 1; i >= 0; i--) {
+      const L = b.levels[i], fromAbove = new Map(), ext = [];
+      above.forEach(a => {
+        const c = (L.columns || []).find(c => near(c.x, a.x) && near(c.y, a.y));
+        if (c) { const f = fromAbove.get(c) || { P: 0, src: [] }; f.P += a.N; f.src.push(a); fromAbove.set(c, f); }
+        else ext.push({ x: a.x, y: a.y, P: a.N, from: `เสา ${a.col.id} (${b.levels[a.lv].name})`, src: a });
+      });
+      const r = analyze(levelModel(b, i), { ext });
+      const H = +L.height > 0 ? +L.height : 0, gc = L.loads && L.loads.concrete != null ? +L.loads.concrete : DEFAULT_LOADS.concrete;
+      r.stack = r.columns.map(c => {
+        const f = fromAbove.get(c.col), ab = f ? f.P : 0;
+        const sw = H > 0 ? (c.col.cx ?? DEF_COL) * (c.col.cy ?? DEF_COL) * H * gc : 0;
+        return { col: c.col, R: c.R, above: ab, aboveFrom: f ? f.src : [], sw, N: c.R + ab + sw };
+      });
+      r.ext = ext; r.height = H; r.name = L.name;
+      out[i] = r;
+      above = r.stack.map(s => ({ x: s.col.x, y: s.col.y, N: s.N, col: s.col, lv: i }));
+    }
+    // ตารางรวมเสาทุกชั้น: แถวละตำแหน่ง
+    const rows = [];
+    out.forEach((r, i) => r.stack.forEach(st => {
+      let row = rows.find(w => near(w.x, st.col.x) && near(w.y, st.col.y));
+      if (!row) { row = { x: st.col.x, y: st.col.y, at: new Array(n).fill(null) }; rows.push(row); }
+      if (!row.at[i]) row.at[i] = st;
+    }));
+    rows.forEach(w => { const lo = w.at.findIndex(Boolean); w.low = lo; w.id = w.at[lo].col.id; w.base = lo === 0 ? w.at[0].N : null; });
+    rows.sort((p, q) => p.low - q.low || String(p.id).localeCompare(String(q.id), 'th', { numeric: true }));
+    const footing = out[0] ? out[0].stack.reduce((s, x) => s + x.N, 0) : 0;
+    const own = out.reduce((s, r) => s + r.totalExternal - r.ext.reduce((t, e) => t + e.P, 0) + r.stack.reduce((t, x) => t + x.sw, 0), 0);
+    const warnings = [];
+    if (out.every(r => !r.lines.some(l => l.error)) && Math.abs(footing - own) > 0.5)
+      warnings.push(`สมดุลทั้งอาคารคลาดเคลื่อน: น้ำหนักทุกชั้น ${own.toFixed(0)} กก. แต่แรงลงฐานราก ${footing.toFixed(0)} กก.`);
+    return { levels: out, rows, footing, total: own, warnings };
   }
 
   function defaultModel() {
@@ -303,7 +380,8 @@
   }
 
   /* ---------- วิเคราะห์ทั้งแบบ ---------- */
-  function analyze(model) {
+  function analyze(model, opts) {
+    opts = opts || {};
     const warnings = [];
     const L = Object.assign({}, DEFAULT_LOADS, model.loads || {});
     if (model.loads && model.loads.slabT == null && model.loads.DL != null) L.slabT = null;   // ข้อมูลรุ่นเก่า (ยังไม่ผ่าน normalize): ใช้ DL เดิม
@@ -395,6 +473,14 @@
       });
     });
     // 5) ลำดับการคำนวณ: คานที่ถูกวางบนแนวอื่นต้องคำนวณก่อน
+    // 4b) แรงจุดจากภายนอก (เสาชั้นบนที่ไม่มีเสาชั้นนี้รองรับ) -> ลงคานที่ผ่านตำแหน่งนั้น
+    (opts.ext || []).forEach(e => {
+      const cand = lines.filter(ln => { const c = ln.dir === 'H' ? e.y : e.x, sx = ln.dir === 'H' ? e.x : e.y; return near(c, ln.c) && sx >= ln.s0 - EPS && sx <= ln.s1 + EPS; });
+      const sOf = ln => ln.dir === 'H' ? e.x : e.y;
+      const ln = cand.find(l => !l.carried.some(c => near(c.s, sOf(l)))) || cand[0];
+      if (!ln) { warnings.push(`${e.from}: ไม่มีเสาหรือคานรองรับที่ (x=${e.x.toFixed(2)}, y=${e.y.toFixed(2)}) แรง ${e.P.toFixed(0)} กก. ไม่ถูกนำมาคิด`); return; }
+      ln.points.push({ s: sOf(ln), P: e.P, from: e.from, ext: true }); totalExternal += e.P;
+    });
     const order = []; const state = new Map();
     const visit = (ln, stack) => {
       if (state.get(ln) === 2) return;
@@ -416,6 +502,7 @@
       ln.pieces.forEach(p => { pos.push(p.s0, p.s1); });
       ln.beams.forEach(b => { pos.push(b.s0, b.s1); });
       ln.loadsFrom.forEach(r => { r.P = null; pos.push(r.s); });
+      ln.points.forEach(p => pos.push(p.s));
       pos.sort((a, b) => a - b);
       const nodes = []; pos.forEach(p => { if (p < ln.s0 - EPS || p > ln.s1 + EPS) return; if (!nodes.length || p - nodes[nodes.length - 1] > EPS) nodes.push(p); });
       const idxOf = s => { let bi = 0; nodes.forEach((n, i) => { if (Math.abs(n - s) < Math.abs(nodes[bi] - s)) bi = i; }); return bi; };
@@ -516,6 +603,6 @@
     return pts;
   }
 
-  const api = { analyze, diagram, defaultModel, normalizeModel, designParams, STEEL_FY, DEFAULT_DESIGN, DL_LIB, LL_LIB, parseLoadLines, slabEdges, slabDL, splitPoints, uncovered, solveBeam, near, EPS, SCHEMA };
+  const api = { analyze, analyzeBuilding, normalizeBuilding, defaultBuilding, levelModel, diagram, defaultModel, normalizeModel, designParams, STEEL_FY, DEFAULT_DESIGN, DL_LIB, LL_LIB, parseLoadLines, slabEdges, slabDL, splitPoints, uncovered, solveBeam, near, EPS, SCHEMA };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BeamEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
