@@ -919,7 +919,6 @@ function openReport() {
     <tr><th>วิศวกรโยธา</th><td>${esc(M.engineer || '-')}</td><th>เลขทะเบียน กว.</th><td>${esc(M.license || '-')}</td></tr>
     <tr><th>ชั้น</th><td>${esc(m.level && m.level.name || '-')}</td><th>วันที่</th><td>${today}</td></tr>
     <tr><th>โปรแกรม</th><td colspan="3">PlanBeam v${VER.version}</td></tr></table>`;
-  const pgFoot = () => `<table class="pf"><tr><th>Engineer :</th><td>${esc(M.engineer || '')}</td></tr><tr><th>License :</th><td>${esc(M.license || '')}</td></tr></table>`;
   const kv = (a, b, c, u) => `<tr><td class="l">${a}</td><td class="l">${b}</td><td>=</td><td>${c}</td><td class="l">${u}</td></tr>`;
   // ตารางค่าน้ำหนักบรรทุกที่ใช้จริงในโมเดล
   const tUsed = new Map(), llUsed = new Map();
@@ -933,13 +932,13 @@ function openReport() {
     ${kv('Elastic Modulus of Steel', 'Es', n(dp.Es), 'ksc.')}${kv('Elastic Modulus of Concrete', "Ec = 15,120 √fc'", n(dp.Ec), 'ksc.')}${kv('Modular ratio', 'n = Es / Ec', n(dp.n, 2), '')}</table>
     <table><tr><th class="l">Design Parameter</th>${dp.steel.map(s => `<th>${s.grade}</th>`).join('')}<th></th></tr>
     ${[['Yield stress , fy', 'fy', 0, 'ksc.'], ['Allowable Stress of Steel , fs = 0.5 fy', 'fs', 0, 'ksc.'], ['k = 1 / (1 + fs / (n·fc))', 'k', 3, ''], ['j = 1 − k/3', 'j', 3, ''], ['R = 0.5·fc·k·j', 'R', 3, 'ksc.']].map(([t, key, d, u]) => `<tr><td class="l">${t}</td>${dp.steel.map(s => td(n(s[key], d))).join('')}<td class="l">${u}</td></tr>`).join('')}</table>
-    ${pgFoot()}</section><section class="pg crit">${docHead('เกณฑ์การออกแบบ (Structure Design Criteria) (ต่อ)')}
+    </section><section class="pg crit">${docHead('เกณฑ์การออกแบบ (Structure Design Criteria) (ต่อ)')}
     <h2>2. Loading Condition</h2><h3>2.1 Dead Load</h3><table class="crt">
     ${kv('DL.', 'คอนกรีตเสริมเหล็ก', n(L.concrete), 'kg./m.³')}${kv('DL.', `ผนัง (${n(L.wallWeight)} kg./m.² × สูง ${n(L.wallHeight, 2)} m.)`, n(L.wallWeight * L.wallHeight), 'kg./m.')}${kv('DL.', 'ตัวคาน = b × h × ' + n(L.concrete), '', 'kg./m.')}
     ${[...tUsed].map(([k, v]) => kv('DL.', `พื้น ${k} (${v.ids.map(esc).join(', ')})`, n(v.dl), 'kg./m.²')).join('')}</table>
     <h3>2.2 Live Load</h3><table class="crt">${[...llUsed].map(([ll, ids]) => kv('LL.', `พื้น (${ids.map(esc).join(', ')})`, n(ll), 'kg./m.²')).join('') || kv('LL.', 'พื้น', n(L.LL), 'kg./m.²')}</table>
     <h2>3. Load Combination (WSD)</h2><table><tr><th>LCB</th><th class="l">Description</th></tr><tr><td>1</td><td class="l">DL + LL (ค่าใช้งาน ไม่คูณ load factor)</td></tr></table>
-    ${pgFoot()}</section>`;
+    </section>`;
   // 1. ข้อมูลโครงการ
   h += `<header class="doc pg">${docHead('รายการคำนวณ: แรงในคานและเสา')}</header>`;
   h += `<h2>1. ข้อมูลและสมมติฐาน</h2><ul class="small">
@@ -1001,8 +1000,7 @@ function openReport() {
   const diff = r.totalReact - r.totalExternal;
   h += `<h2>8. ตรวจสอบ</h2><p>น้ำหนักทั้งหมด (คาน + พื้นที่ส่งลงคาน) = ${n(r.totalExternal)} กก. ; แรงที่เสารวม = ${n(r.totalReact)} กก. ; ผลต่าง = ${n(diff, 1)} กก. ${Math.abs(diff) <= 0.5 ? '<b class="okt">สมดุล</b>' : '<b class="neg">ไม่สมดุล</b>'}</p>`;
   h += r.warnings.length ? `<p><b>ข้อสังเกต/คำเตือน</b></p><ul class="small">${r.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : '<p class="small">ไม่มีคำเตือน</p>';
-  const dots = '...........................................';
-  h += `<table class="sign"><tr><td>ผู้คำนวณ<br><br>(${m.meta.engineer ? esc(m.meta.engineer) : dots})<br>${m.meta.license ? 'วิศวกรโยธา ' + esc(m.meta.license) + '<br>' : ''}วันที่ ......../......../........</td><td>ผู้ตรวจสอบ<br><br>(...........................................)<br>วันที่ ......../......../........</td></tr></table></section>`;
+  h += '</section>';
   const css = `@page{size:A4;margin:14mm 12mm}*{box-sizing:border-box}body{font:12px/1.45 Tahoma,"Noto Sans Thai","Sarabun",sans-serif;color:#111;margin:0 auto;max-width:186mm;padding:8px}
     h1{font-size:18px;margin:0 0 6px}h2{font-size:15px;margin:16px 0 6px;border-bottom:1.5px solid #333;padding-bottom:2px}h3{font-size:13px;margin:10px 0 4px}
     table{border-collapse:collapse;width:100%;margin:4px 0}th,td{border:1px solid #999;padding:2px 5px;text-align:right;vertical-align:top}th{background:#eee;text-align:center}
@@ -1013,14 +1011,20 @@ function openReport() {
     .cover{text-align:center;padding-top:30mm;min-height:250mm}.cover .ct{font-size:30px;font-weight:700;margin-bottom:14px}.cover .cp{font-size:22px;color:#0b4f9c;border-bottom:2px solid #0b4f9c;display:inline-block;padding:0 24px 4px;margin-bottom:22px}
     .cover h3,.cover ol,.cover .units{text-align:left;margin-left:8%}.cover ol{font-size:11.5px;margin-right:4%;padding-left:22px}.ckv{width:78%;margin:0 auto 10px}.ckv th,.ckv td{border:0;border-bottom:1px solid #999;text-align:left;padding:4px 6px}.ckv th{background:none;width:32%;text-align:right;border:0}
     .units{width:auto}.units td{border:0;text-align:left;padding:1px 8px}.cnote{margin-top:18px}
-    .pf{width:auto;margin:18px 0 0 auto;break-inside:avoid}.pf th,.pf td{border:0;background:none;text-align:left;padding:1px 6px}.pf td{border-bottom:1px dotted #888;min-width:150px}
     .ctr{text-align:center}.crit h3{margin-left:8px}.crt{width:auto;min-width:80%}.crt td{border:0;padding:1px 8px}
-    .sign{margin-top:24px}.sign td{text-align:center;border:0;padding:12px}tr{break-inside:avoid}
+    tr{break-inside:avoid}
     .bar{position:sticky;top:0;background:#fff;border-bottom:1px solid #ccc;padding:6px 0;margin-bottom:8px}.bar button{font:inherit;padding:4px 12px}
-    @media print{.bar{display:none}body{padding:0 3px 0 1px;max-width:none}}`;
+    table.wrap{border:0;margin:0}.wrap>tbody>tr>td,.wrap>tfoot>tr>td{border:0;padding:0;text-align:left;vertical-align:top}.wrap>tbody>tr{break-inside:auto}
+    .sigfoot{display:none}.fsp{height:0}
+    @media print{.bar{display:none}body{padding:0 3px 0 1px;max-width:none}
+      .fsp{height:25mm}.sigfoot{display:flex;position:fixed;left:1px;right:3px;bottom:0;height:22mm;border-top:1px solid #666;padding-top:2mm;font-size:10.5px;justify-content:space-between;align-items:flex-start;background:#fff}
+      .sigfoot .sl{color:#555;max-width:45%}.sigfoot .sr{text-align:center;line-height:1.5;padding-top:6mm}}`;
   win.document.open();
+  // ที่ลงลายมือชื่อวิศวกรผู้ออกแบบทุกหน้า (พิมพ์): แถบ fixed ซ้ำทุกหน้า + tfoot ว่างกันเนื้อหาไม่ให้ทับ
+  const sigFoot = `<div class="sigfoot"><div class="sl">${esc(M.name)}${M.location ? ' · ' + esc(M.location) : ''}</div><div class="sr">ลงชื่อ ...................................................... วิศวกรผู้ออกแบบ<br>(${M.engineer ? esc(M.engineer) : '......................................................'})${M.license ? '<br>' + esc(M.license) : ''}</div></div>`;
   win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>รายการคำนวณ - ${esc(m.meta.name)}</title><style>${css}</style></head><body>
-    <div class="bar"><button onclick="print()">พิมพ์ / บันทึก PDF</button> <span class="small">เลือกเครื่องพิมพ์ “Save as PDF / บันทึกเป็น PDF” เพื่อได้ไฟล์ PDF ; กระดาษ A4</span></div>${h}</body></html>`);
+    <div class="bar"><button onclick="print()">พิมพ์ / บันทึก PDF</button> <span class="small">เลือกเครื่องพิมพ์ “Save as PDF / บันทึกเป็น PDF” เพื่อได้ไฟล์ PDF ; กระดาษ A4 ; ช่องลงชื่อวิศวกรผู้ออกแบบจะอยู่ท้ายทุกหน้าเมื่อพิมพ์</span></div>
+    <table class="wrap"><tbody><tr><td>${h}</td></tr></tbody><tfoot><tr><td><div class="fsp"></div></td></tr></tfoot></table>${sigFoot}</body></html>`);
   win.document.close();
 }
 
