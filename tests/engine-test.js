@@ -172,5 +172,43 @@ const G = (r, name) => r.groups[name];
   ok('uncovered ทับทั้งช่วง = ว่าง', E.uncovered(m, true, 3.05, 5, 8.8).length === 0);
 }
 
+// 17) ข้อมูลโครงการ (เจ้าของ สถานที่ วิศวกร) ไม่บังคับ
+{
+  const a = E.normalizeModel({ meta: { name: 'X' }, beams: [] }).model.meta;
+  ok('ไฟล์เก่าไม่มีข้อมูลเจ้าของ/วิศวกร → ค่าว่าง', a.owner === '' && a.location === '' && a.engineer === '' && a.license === '');
+  const b = E.normalizeModel({ meta: { name: 'X', owner: ' นาย ก ', engineer: 'นาย ข', license: 'ภย.1', location: 'กทม' }, beams: [] }).model.meta;
+  ok('วันที่ถูกต้องคงอยู่', E.normalizeModel({ meta: { date: '2026-12-25' }, beams: [] }).model.meta.date === '2026-12-25');
+  ok('วันที่ผิดรูปแบบ → ว่าง', E.normalizeModel({ meta: { date: '25/12/2026' }, beams: [] }).model.meta.date === '');
+  ok('ข้อมูลโครงการคงอยู่หลัง normalize', b.owner === 'นาย ก' && b.engineer === 'นาย ข' && b.license === 'ภย.1' && b.location === 'กทม');
+}
+
+// 18) เกณฑ์การออกแบบ WSD เทียบกับไฟล์ Excel RC_Design_Database (fc' = 173 ksc)
+{
+  const d = E.designParams({ fc: 173, bars: ['SR24', 'SD30'] });
+  eq("fc = 0.375fc'", d.fc, 64.875, 1e-9); eq("vc = 0.29√fc'", d.vc, 3.814354467, 1e-6); eq("Ec = 15120√fc'", d.Ec, 198872.5501, 1e-3); eq('n', d.n, 10.25782592, 1e-6);
+  eq('SR24 k', d.steel[0].k, 0.3567327019, 1e-8); eq('SR24 j', d.steel[0].j, 0.8810890994, 1e-8); eq('SR24 R', d.steel[0].R, 10.19553751, 1e-6);
+  eq('SD30 fs', d.steel[1].fs, 1500, 0); eq('SD30 k', d.steel[1].k, 0.3073117949, 1e-8); eq('SD30 R', d.steel[1].R, 8.947288016, 1e-6);
+  const nm = E.normalizeModel({ beams: [] }).model.design;
+  ok('ไฟล์เก่าได้เกณฑ์ออกแบบค่าตั้งต้น', nm.fc === 173 && nm.bars.join() === 'SR24,SD30' && nm.codes.length > 0);
+  ok('มาตรฐานอ้างอิงตั้งต้น 13 รายการ', nm.codes.split('\n').length === 13 && nm.codes.startsWith('กฎกระทรวง'));
+  const oldList = ['วิศวกรรมสถานแห่งประเทศไทย (ว.ส.ท.) สำหรับอาคารคอนกรีตเสริมเหล็ก (วิธีกำลังวัสดุ)', 'วิศวกรรมสถานแห่งประเทศไทย (ว.ส.ท.) สำหรับอาคารเหล็กรูปพรรณ', 'American Concrete Institute (ACI 318-99)', 'ข้อบัญญัติกรุงเทพมหานคร เรื่อง ควบคุมอาคาร พ.ศ. 2544', 'กฎกระทรวงกำหนดการออกแบบโครงสร้างอาคารและลักษณะและคุณสมบัติของวัสดุที่ใช้ในงานโครงสร้างอาคาร พ.ศ. 2566'].join('\n');
+  ok('รายการตั้งต้นรุ่นก่อนเปลี่ยนเป็นรายการใหม่', E.normalizeModel({ beams: [], design: { codes: oldList } }).model.design.codes === nm.codes);
+  ok('รายการที่ผู้ใช้แก้เองคงไว้', E.normalizeModel({ beams: [], design: { codes: 'ก\nข' } }).model.design.codes === 'ก\nข');
+  const bad = E.normalizeModel({ beams: [], design: { fc: -5, bars: ['XX'] } });
+  ok('fc ติดลบ/เกรดเหล็กไม่รู้จัก → ค่าตั้งต้น', bad.model.design.fc === 173 && bad.model.design.bars.join() === 'SR24,SD30' && bad.notes.length > 0);
+}
+
+// 19) Loading Condition: คลังน้ำหนักและการเลือกแสดง
+{
+  ok('คลัง LL มี 39 รายการ (ตาม Excel)', E.LL_LIB.length === 39 && E.LL_LIB[0].name === 'หลังคา' && E.LL_LIB[0].v === 50);
+  ok('คลัง DL มีอิฐมวลเบาครึ่งแผ่น 90', E.DL_LIB.find(x => x.k === 'aac_half').v === 90);
+  const d = E.normalizeModel({ beams: [] }).model.design;
+  ok('ค่าตั้งต้น DL/LL ตามตัวอย่าง Excel', d.dl.length === 11 && d.ll.join() === 'L01,L02,L06,L13' && d.showUsed === true);
+  const d2 = E.normalizeModel({ beams: [], design: { dl: ['xx', 'steel'], ll: [], showUsed: false } }).model.design;
+  ok('รหัสที่ไม่รู้จักถูกตัด / เลือกว่างได้', d2.dl.join() === 'steel' && d2.ll.length === 0 && d2.showUsed === false);
+  const ex = E.parseLoadLines('กระเบื้องปูพื้น = 50\nถังน้ำ = 1,000 kg./m.³\nไม่มีเครื่องหมายเท่ากับ');
+  ok('รายการเพิ่มเอง: แยกชื่อ ค่า หน่วย', ex.length === 2 && ex[0].u === 'kg./m.²' && ex[1].v === 1000 && ex[1].u === 'kg./m.³');
+}
+
 console.log(fail ? `FAIL engine-test: ผิด ${fail} จาก ${pass + fail}` : `OK engine-test: ผ่าน ${pass} รายการ`);
 if (fail) process.exitCode = 1;
