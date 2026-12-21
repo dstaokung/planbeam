@@ -11,6 +11,8 @@ const SHOW_DEF = { R: true, Mp: true, Mn: true, V: false, w: false };   // ค�
 const S = { show: Object.assign({}, SHOW_DEF), colorBy: 'group', bld: E.defaultBuilding(), lv: 0, sel: null, tool: 'select', view: { s: 60, ox: 80, oy: 80 }, res: null, hist: [], redo: [], draft: null, mouse: null, tab: 'general' };
 /* อาคาร = S.bld (หลายชั้น) ; S.lv = ชั้นที่แก้อยู่ ; S.model = มุมมองของชั้นนั้น (meta/grid/design ใช้ร่วมกันทุกชั้น) */
 const curLv = () => S.bld.levels[S.lv];
+// ชื่อชั้นพร้อมคำว่า “ชั้น” (ไม่ซ้ำถ้าชื่อขึ้นต้นด้วย ชั้น อยู่แล้ว เช่น “ชั้น 1”, “ชั้นล่าง”)
+const lvLabel = nm => /^\s*ชั้น/.test(nm) ? String(nm).trim() : 'ชั้น ' + nm;
 const MV = {};
 ['meta', 'grid', 'design'].forEach(k => Object.defineProperty(MV, k, { enumerable: true, get: () => S.bld[k], set: v => { S.bld[k] = v; } }));
 ['loads', 'beams', 'columns', 'slabs'].forEach(k => Object.defineProperty(MV, k, { enumerable: true, get: () => curLv()[k], set: v => { curLv()[k] = v; } }));
@@ -622,7 +624,7 @@ function renderResults() {
     h += `<h3>แผนภาพแนวคาน ${esc(ln.name)}</h3><div class="note">หน่วยคาน: น้ำหนักบรรทุก กก./ม. (บนคาน) · ปฏิกิริยา กก. (ใต้คาน, สามเหลี่ยมทึบ = เสา, โปร่ง = คานรองรับ)</div>${diagramSvg(ln)}`;
   } else h += '<p class="note">คลิกคานในผังเพื่อดูแผนภาพ M, V ของแนวคานนั้น</p>';
   const multi = S.bld.levels.length > 1, top = S.lv === S.bld.levels.length - 1, base = S.lv === 0;
-  h += `<h3>แรงในเสาชั้น ${esc(r.name)} (service, กก.)</h3><table><tr><th class="l">เสา</th><th>จากคานชั้นนี้</th>${multi && !top ? '<th>จากชั้นบน</th>' : ''}<th>น้ำหนักเสา</th><th>รวม N</th><th>ตัน</th></tr>`;
+  h += `<h3>แรงในเสา ${esc(lvLabel(r.name))} (service, กก.)</h3><table><tr><th class="l">เสา</th><th>จากคานชั้นนี้</th>${multi && !top ? '<th>จากชั้นบน</th>' : ''}<th>น้ำหนักเสา</th><th>รวม N</th><th>ตัน</th></tr>`;
   let sR = 0, sA = 0, sW = 0, sN = 0;
   r.stack.forEach(c => { sR += c.R; sA += c.above; sW += c.sw; sN += c.N;
     h += `<tr class="clk" data-col="${esc(c.col.id)}"><td class="l">${esc(c.col.id)}</td><td class="${c.R < 0 ? 'neg' : ''}">${fmt(c.R)}</td>${multi && !top ? `<td>${c.above ? fmt(c.above) : '-'}</td>` : ''}<td>${c.sw ? fmt(c.sw) : '-'}</td><td><b>${fmt(c.N)}</b></td><td>${fmt(c.N / 1000, 2)}</td></tr>`; });
@@ -1063,7 +1065,7 @@ function openReport() {
   const lineRef = name => { const ln = r.lines.find(l => l.name === name); return ln ? `แนว ${lineNo.get(ln)}` : esc(name); };
   h += `<header class="doc pg">${docHead(nLv > 1 ? `รายการคำนวณ: ${esc(LVc.name)} (แรงในคานและเสา)` : 'รายการคำนวณ: แรงในคานและเสา', LVc.name)}</header>`;
   h += `<h2>1. ข้อมูลและสมมติฐาน</h2><ul class="small">
-    ${nLv > 1 ? `<li>ชั้น ${esc(LVc.name)} (ชั้นที่ ${li + 1} จาก ${nLv} นับจากล่าง) ; คำนวณจากชั้นบนสุดลงล่าง เสาต่อกันระหว่างชั้นด้วยตำแหน่ง (x, y) เดียวกัน ; เสาชั้นบนที่ไม่มีเสาชั้นนี้รองรับ ส่งแรงเป็นแรงจุดลงคานชั้นนี้</li>` : ''}
+    ${nLv > 1 ? `<li>${esc(lvLabel(LVc.name))} (ชั้นที่ ${li + 1} จาก ${nLv} นับจากล่าง) ; คำนวณจากชั้นบนสุดลงล่าง เสาต่อกันระหว่างชั้นด้วยตำแหน่ง (x, y) เดียวกัน ; เสาชั้นบนที่ไม่มีเสาชั้นนี้รองรับ ส่งแรงเป็นแรงจุดลงคานชั้นนี้</li>` : ''}
     <li>${LVc.height ? `ความสูงชั้น ${n(LVc.height, 2)} ม. ; น้ำหนักตัวเสา = ขนาดเสาชั้นนี้ × ${n(LVc.height, 2)} × ${n(L.concrete)}` : 'ไม่ได้กำหนดความสูงชั้น จึงไม่คิดน้ำหนักตัวเสา'}</li>
     <li>วิธีหน่วยแรงใช้งาน (WSD) ใช้ค่าน้ำหนักบรรทุกใช้งาน ไม่คูณ load factor ; หน่วย: กก., ม., กก.·ม.</li>
     <li>DL พื้น (ค่าตั้งต้น) = ความหนา × หน่วยน้ำหนักคอนกรีต + วัสดุปูผิว/ฝ้า = ${n(L.slabT, 3)} × ${n(L.concrete)} + ${n(L.finish)} = <b>${n(L.slabT * L.concrete + L.finish)}</b> กก./ตร.ม. ; LL = <b>${n(L.LL)}</b> กก./ตร.ม.</li>
@@ -1116,7 +1118,7 @@ function openReport() {
   h += '</table>';
   // 7. แรงเสา
   const showAb = li < nLv - 1;
-  h += `<h2>7. แรงในเสา${nLv > 1 ? ' ชั้น ' + esc(LVc.name) : ''}</h2>${p2.svg}<table><tr><th>เสา</th><th>x, y (ม.)</th><th>ขนาด (ซม.)</th><th class="l">จากคานชั้นนี้ (กก.)</th><th>รวมจากคาน</th>${showAb ? '<th>จากชั้นบน</th>' : ''}<th>น้ำหนักเสา</th><th>N (กก.)</th><th>ตัน</th></tr>`;
+  h += `<h2>7. แรงในเสา${nLv > 1 ? ' ' + esc(lvLabel(LVc.name)) : ''}</h2>${p2.svg}<table><tr><th>เสา</th><th>x, y (ม.)</th><th>ขนาด (ซม.)</th><th class="l">จากคานชั้นนี้ (กก.)</th><th>รวมจากคาน</th>${showAb ? '<th>จากชั้นบน</th>' : ''}<th>น้ำหนักเสา</th><th>N (กก.)</th><th>ตัน</th></tr>`;
   let tA = 0, tW = 0, tN = 0;
   r.stack.forEach(c => { const cr = r.columns.find(q => q.col === c.col); tA += c.above; tW += c.sw; tN += c.N;
     h += `<tr>${td(esc(c.col.id), 'l')}${td(`${n(c.col.x, 2)}, ${n(c.col.y, 2)}`)}${td(`${cm(c.col.cx ?? DEF_COL)}×${cm(c.col.cy ?? DEF_COL)}`)}${td(cr.parts.map(pt => `${lineRef(pt.line)}: ${n(pt.R)}`).join(' ; '), 'l small')}${td(n(c.R), c.R < 0 ? 'neg' : '')}${showAb ? td(c.above ? n(c.above) + (c.aboveFrom.length ? `<br><span class="small">(${c.aboveFrom.map(a => esc(a.col.id)).join(', ')})</span>` : '') : '-') : ''}${td(c.sw ? n(c.sw) : '-')}${td('<b>' + n(c.N) + '</b>')}${td(n(c.N / 1000, 2))}</tr>`; });
