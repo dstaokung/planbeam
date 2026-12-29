@@ -923,9 +923,9 @@ function wire() {
   $('#showNone').onclick = () => { Object.keys(S.show).forEach(k => S.show[k] = false); syncShow(); draw(); try { localStorage.setItem('planBeam.show', JSON.stringify(S.show)); } catch (x) {} };
   syncShow();
   $('#optColorBy').value = S.colorBy;
-  $('#optColorBy').onchange = e => { S.colorBy = e.target.value; try { localStorage.setItem('planBeam.colorBy', S.colorBy); } catch (x) {} draw(); };
+  $('#optColorBy').onchange = e => { S.colorBy = e.target.value; e.target.blur(); try { localStorage.setItem('planBeam.colorBy', S.colorBy); } catch (x) {} draw(); };
   $('#selExample').onchange = async e => {
-    const file = `examples/${e.target.value}.json`; if (!e.target.value) return; e.target.value = '';
+    const file = `examples/${e.target.value}.json`; if (!e.target.value) return; e.target.value = ''; e.target.blur();
     try {
       const r = await fetch(file); const j = await r.json(); loadModel(j, 'ตัวอย่าง'); setTab('results');
     } catch (err) { alert(`โหลดไฟล์ตัวอย่างไม่ได้ (ถ้าเปิดไฟล์โดยตรงจากดิสก์ ให้ใช้ปุ่ม “เปิด .json” เลือก ${file} หรือเปิดผ่านเว็บเซิร์ฟเวอร์/GitHub Pages)`); }
@@ -949,9 +949,15 @@ function wire() {
   $('#ppReport').onclick = openReport;
   $('#projPage').onclick = e => { if (e.target.id === 'projPage') closeProject(); };
   window.addEventListener('keydown', e => {
-    const k = e.key.toLowerCase();
+    // แป้นภาษาไทย: e.key เป็นอักษรไทย (Z = ผ) ให้ดูตำแหน่งปุ่มแทน
+    const k = /^[\x00-\x7f]+$/.test(e.key) || !/^Key[A-Z]$/.test(e.code) ? e.key.toLowerCase() : e.code[3].toLowerCase(), mod = e.ctrlKey || e.metaKey;
     if (!$('#projPage').hidden && k === 'escape') { closeProject(); return; }
-    if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+    const f = document.activeElement;
+    if (/INPUT|SELECT|TEXTAREA/.test(f.tagName)) {
+      // ช่องที่กำลังพิมพ์ค้างอยู่ใช้ย้อนกลับของเบราว์เซอร์ ; เมนู ช่องติ๊ก และช่องที่ยังไม่แก้ ใช้ย้อนกลับของผัง
+      const typing = f.tagName !== 'SELECT' && f.type !== 'checkbox' && f.value !== f.defaultValue;
+      if (!(mod && (k === 'z' || k === 'y')) || typing) return;
+    }
     if (!$('#projPage').hidden && !(e.ctrlKey || e.metaKey)) return;   // หน้าข้อมูลโครงการเปิดอยู่: ไม่ใช้ปุ่มลัดของผัง (ยกเว้น Ctrl+Z/Y)
     if ((e.ctrlKey || e.metaKey) && k === 'a') { e.preventDefault(); selectAll(); setTab('props'); update(); }
     else if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
@@ -960,6 +966,7 @@ function wire() {
     else if (k === 'escape' && S.drag) { const d = S.drag; S.drag = null; if (d.moved) { undo(); S.redo.pop(); $('#btnRedo').disabled = !S.redo.length; } }
     else if (k === 'escape') { S.draft = null; if (S.tool !== 'select') setTool('select'); else { S.sel = null; update(); } }
     else if (k === 'delete' || k === 'backspace') delSel();
+    else if (mod || e.altKey) return;   // Ctrl+C, Ctrl+V ฯลฯ ไม่ใช่ปุ่มเลือกเครื่องมือ
     else if (k === 'v') setTool('select'); else if (k === 'b') setTool('beam'); else if (k === 'c') setTool('column'); else if (k === 's') setTool('slab');
   });
 }
