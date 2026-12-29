@@ -296,5 +296,20 @@ const G = (r, name) => r.groups[name];
   eq('คานตัดกันกลางช่วง: คิดแยก', R(d, '1'), 2000, 1e-6); ok('คานตัดกันกลางช่วง: เตือน', d.warnings.length === 1 && d.warnings[0].includes('คิดแยกกัน'));
 }
 
+// 23) พื้นหล่อในที่ทางเดียวต้องมีคานรอบ: ลืมคานริมนอก
+{
+  const cs = [col('1', 0, 0), col('2', 4, 0), col('3', 0, 4), col('4', 4, 4)];
+  const W = beam('W', 0, 0, 4, 0, 0), K1 = beam('K1', 0, -1.2, 0, 4, 0), K2 = beam('K2', 4, -1.2, 4, 4, 0), T = beam('T', 0, -1.2, 4, -1.2, 0);
+  const run = bs => E.analyze(model({ beams: bs, columns: cs, slabs: [{ name: 'S', type: 'cast', DL: 300, LL: 200, x1: 0, y1: -1.2, x2: 4, y2: 0 }] }));
+  const full = run([W, K1, K2, T]), a = run([W, K1, K2]), b = run([W, K1, T]);
+  ok('คานครบรอบ: ไม่มีขอบขาด', full.lost === 0 && full.slabs[0].missing.length === 0);
+  eq('ลืมคานริมนอก: แรงหาย 500×1.2/2×4', a.lost, 1200, 1e-6);
+  eq('แรงหาย + แรงในระบบ = น้ำหนักพื้นจริง', a.lost + a.totalExternal, 2400, 1e-6);
+  ok('ลืมคานริมนอก: เตือนพร้อมจำนวน กก.', a.warnings.some(w => w.includes('y=-1.20') && w.includes('1200 กก.')));
+  ok('ขาดคานด้านสั้น: เตือน แต่แรงไม่หาย', b.lost === 0 && b.warnings.some(w => w.includes('ขอบด้านสั้น x=4.00')));
+  const B = E.analyzeBuilding({ levels: [{ name: 'ก', loads: {}, beams: [W, K1, K2], columns: cs, slabs: [{ name: 'S', type: 'cast', DL: 300, LL: 200, x1: 0, y1: -1.2, x2: 4, y2: 0 }] }] });
+  ok('คำเตือนรวมทั้งอาคาร', B.lost === 1200 && B.warnings.some(w => w.includes('1200 กก.')));
+}
+
 console.log(fail ? `FAIL engine-test: ผิด ${fail} จาก ${pass + fail}` : `OK engine-test: ผ่าน ${pass} รายการ`);
 if (fail) process.exitCode = 1;
