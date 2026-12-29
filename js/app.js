@@ -819,14 +819,18 @@ function colName(x, y) {
   const g = S.model.grid, gx = g.x.find(a => Math.abs(a.v - x) < 1e-3), gy = g.y.find(a => Math.abs(a.v - y) < 1e-3);
   return gx && gy ? gx.n + gy.n : null;
 }
+function selectHit(h, add) {
+  if (add) { toggleSel(h.t, h.i); setTab('props'); }
+  else { S.sel = { t: h.t, i: h.i }; setTab(S.tab === 'results' && h.t === 'beam' ? 'results' : 'props'); }   // แท็บผลลัพธ์มีแผนภาพเฉพาะคาน
+  update();
+}
 function onClick(e) {
   const svg = $('#svg'), rc = svg.getBoundingClientRect(), px = e.clientX - rc.left, py = e.clientY - rc.top;
   const tgt = e.target.closest('[data-t]');
   if (S.tool === 'select') {
     const add = e.shiftKey || e.ctrlKey || e.metaKey;
-    if (tgt && add) { toggleSel(tgt.dataset.t, +tgt.dataset.i); setTab('props'); }
-    else if (tgt) { S.sel = { t: tgt.dataset.t, i: +tgt.dataset.i }; setTab(S.tab === 'results' ? 'results' : 'props'); }
-    else if (!add) S.sel = null;
+    if (tgt) { selectHit({ t: tgt.dataset.t, i: +tgt.dataset.i }, add); return; }
+    if (!add) S.sel = null;
     update(); return;
   }
   const p = snapPoint(px, py);
@@ -928,7 +932,8 @@ function wire() {
     }
     if (S.tool === 'select' && e.button === 0) {
       const d = dragTarget(e.target, ...local(e));
-      if (d) { S.drag = Object.assign(d, { x0: e.clientX, y0: e.clientY, moved: false }); svg.setPointerCapture(e.pointerId); return; }
+      const g = e.target.closest('[data-t]');   // สิ่งที่กดจริง (คลิกหลังจับเมาส์จะชี้ไปที่ svg แทน)
+      if (d) { S.drag = Object.assign(d, { hit: g ? { t: g.dataset.t, i: +g.dataset.i } : null, x0: e.clientX, y0: e.clientY, moved: false }); svg.setPointerCapture(e.pointerId); return; }
     }
     if (S.tool === 'select' && !e.target.closest('[data-t]') || e.button === 1) { pan = { x: e.clientX, y: e.clientY, ox: S.view.ox, oy: S.view.oy }; moved = false; svg.setPointerCapture(e.pointerId); }
   });
@@ -953,6 +958,7 @@ function wire() {
     if (S.drag) {
       const d = S.drag; S.drag = null;
       if (d.moved) { svg._skip = true; S.sel = d.t === 'col' ? { t: 'col', i: d.i } : { t: 'beam', i: d.i }; commit(); }
+      else { svg._skip = true; if (d.hit) selectHit(d.hit, e.ctrlKey || e.metaKey); }   // กดแล้วปล่อยโดยไม่ลาก = คลิกเลือก
       return;
     }
     if (pan) { pan = null; if (moved) { moved = false; svg._skip = true; } }
