@@ -252,5 +252,26 @@ const G = (r, name) => r.groups[name];
   ok('defaultBuilding มี 1 ชั้น', E.defaultBuilding().levels.length === 1);
 }
 
+// 21) ตัวอย่างบ้าน 2 ชั้น เทียบกับค่าคิดมือ
+{
+  const n = E.normalizeBuilding(require('../examples/two-storey-house.json')), r = E.analyzeBuilding(n.building);
+  const [g, u, f] = r.levels, bm = (l, id) => l.beams.find(b => b.id === id), own = l => l.totalExternal - l.ext.reduce((s, e) => s + e.P, 0);
+  ok('บ้าน 2 ชั้น: 3 ระดับ ไม่มีหมายเหตุ สมดุล', r.levels.length === 3 && n.notes.length === 0 && r.warnings.length === 0);
+  // พื้นห้องน้ำ 2×3 สองทาง w=500: สั้น 500×2/3 ยาว (500×2/3)(3−(2/3)²)/2
+  const cs = 500 * 2 / 3, cl = cs * (3 - 4 / 9) / 2, bath = 2 * (cs * 2 + cl * 3);
+  // คาน 0.2×0.4 (192) + คาน 0.2×0.3 (144) + ผนัง 110×2.6 (286) + พื้น 500
+  const w1 = 45 * 192 + 3 * 144 + 37 * 286 + 50 * 500 + bath;
+  const w2 = 47.4 * 192 + 11 * 144 + 46.5 * 286 + 11.9 * 100 + 48.8 * 500 + 6 * 700 + bath;
+  const w3 = 43.5 * 144 + 16 * 120 + 50 * 120, wc = 9 * 96 + 19 * 288;
+  eq('บ้าน 2 ชั้น: น้ำหนักชั้นล่าง', own(g), w1, 1e-6); eq('บ้าน 2 ชั้น: น้ำหนักชั้นบน', own(u), w2, 1e-6); eq('บ้าน 2 ชั้น: น้ำหนักหลังคา', own(f), w3, 1e-6);
+  eq('บ้าน 2 ชั้น: แรงลงฐานราก', r.footing, w1 + w2 + w3 + wc, 1e-6);
+  eq('G15 คานช่วงเดียว wL²/8', bm(g, 'G15').mp, (144 + 286 + 500 + cl) * 9 / 8, 1e-6);
+  eq('B21 คานริมระเบียง', bm(u, 'B21').mp, (144 + 100 + 300) * 16 / 8, 1e-6);
+  eq('B11 คานยื่น wL²/2 + PL', bm(u, 'B11').mn, -((192 + 100) * 1.2 * 1.2 / 2 + 1088 * 1.2), 1e-6);
+  eq('G9 สองช่วง (สมการสามโมเมนต์)', bm(g, 'G9').mn, -((192 + 286 + 1000) * 64 + (192 + 286 + cl) * 27) / (8 * 7), 1e-6);
+  eq('R1 สองช่วงเท่ากัน wL²/8', bm(f, 'R1').mn, -(144 + 120 + 240) * 16 / 8, 1e-6);
+  ok('เสาบนคาน P1 P2 ลงคานชั้นบน', u.ext.map(e => e.src.col.id).join() === 'P1,P2' && u.lines.reduce((s, l) => s + l.points.filter(p => p.ext).length, 0) === 2);
+}
+
 console.log(fail ? `FAIL engine-test: ผิด ${fail} จาก ${pass + fail}` : `OK engine-test: ผ่าน ${pass} รายการ`);
 if (fail) process.exitCode = 1;
