@@ -432,7 +432,12 @@
       ln.points = [];    // แรงกระทำจุด {s,P,from}
     });
     // 3) จุดต่อคาน (ไม่มีเสา) -> ใครวางบนใคร
-    const Hs = lines.filter(l => l.dir === 'H'), Vs = lines.filter(l => l.dir === 'V');
+    const Hs = lines.filter(l => l.dir === 'H'), Vs = lines.filter(l => l.dir === 'V'), both = [];
+    const rest = (carried, carrier, A, B) => {   // A = แนวนอน, B = แนวตั้ง
+      const sC = carried.dir === 'H' ? B.c : A.c, sR = carrier.dir === 'H' ? B.c : A.c;
+      carried.carried.push({ s: sC, carrier, sc: sR });
+      carrier.loadsFrom.push({ line: carried, s: sR, sOther: sC });
+    };
     Hs.forEach(A => Vs.forEach(B => {
       const sA = B.c, sB = A.c;
       if (sA < A.s0 - EPS || sA > A.s1 + EPS || sB < B.s0 - EPS || sB > B.s1 + EPS) return;
@@ -442,17 +447,30 @@
       let carried = null, carrier = null;
       if (primA && !primB) { carried = B; carrier = A; }
       else if (primB && !primA) { carried = A; carrier = B; }
-      else if (primA && primB) return;
+      else if (primA && primB) { both.push({ A, B, endA, endB }); return; }   // ทั้งสองแนวมีเสา: ตัดสินทีหลัง
       else if (endA && !endB) { carried = A; carrier = B; }
       else if (endB && !endA) { carried = B; carrier = A; }
       else {
         warnings.push(`จุดต่อคาน (x=${B.c.toFixed(2)}, y=${A.c.toFixed(2)}) ไม่มีเสาและไม่ชัดเจนว่าใครวางบนใคร`);
         carried = B; carrier = A;
       }
-      const sC = carried.dir === 'H' ? B.c : A.c, sR = carrier.dir === 'H' ? B.c : A.c;
-      carried.carried.push({ s: sC, carrier, sc: sR });
-      carrier.loadsFrom.push({ line: carried, s: sR, sOther: sC });
+      rest(carried, carrier, A, B);
     }));
+    // 3b) ทั้งสองแนวมีเสา แต่จุดต่อไม่มีเสา: ปลายที่มาชนวางบนแนวที่วิ่งผ่าน
+    //     ยกเว้นแนวที่วิ่งผ่านมีจุดรองรับไม่ถึง 2 จุด (เช่น คานริมที่ปลายคานยื่นรับไว้) -> แนวนั้นวางบนอีกแนวแทน
+    const nSup = new Map(lines.map(l => [l, l.cols.length + l.carried.length]));
+    both.forEach(j => { if (j.endA && !j.endB) nSup.set(j.A, nSup.get(j.A) + 1); else if (j.endB && !j.endA) nSup.set(j.B, nSup.get(j.B) + 1); });
+    both.forEach(({ A, B, endA, endB }) => {
+      const okA = nSup.get(A) >= 2, okB = nSup.get(B) >= 2;
+      if (endA !== endB) {
+        const tip = endA ? A : B, thru = endA ? B : A;
+        const tipAlone = nSup.get(tip) - 1 >= 2;       // ปลายที่มาชนอยู่ได้เองโดยไม่ต้องพึ่งจุดนี้
+        if (nSup.get(thru) < 2 && tipAlone) { rest(thru, tip, A, B); nSup.set(thru, nSup.get(thru) + 1); nSup.set(tip, nSup.get(tip) - 1); }
+        else rest(tip, thru, A, B);
+      } else if (okA && !okB) { rest(B, A, A, B); nSup.set(B, nSup.get(B) + 1); }
+      else if (okB && !okA) { rest(A, B, A, B); nSup.set(A, nSup.get(A) + 1); }
+      else warnings.push(`จุดต่อคาน (x=${B.c.toFixed(2)}, y=${A.c.toFixed(2)}) ไม่มีเสา และทั้งสองแนวมีเสารองรับของตัวเอง: คิดแยกกัน ไม่ถ่ายแรงให้กันที่จุดนี้`);
+    });
     // 4) น้ำหนักจากพื้น
     const slabInfo = [];
     let totalExternal = 0;

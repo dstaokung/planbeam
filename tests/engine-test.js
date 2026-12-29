@@ -273,5 +273,28 @@ const G = (r, name) => r.groups[name];
   ok('เสาบนคาน P1 P2 ลงคานชั้นบน', u.ext.map(e => e.src.col.id).join() === 'P1,P2' && u.lines.reduce((s, l) => s + l.points.filter(p => p.ext).length, 0) === 2);
 }
 
+// 22) จุดต่อที่ทั้งสองแนวมีเสา: ปลายคานที่ชนคานหลักวางบนคานหลัก
+{
+  const R = (r, id) => r.columns.find(c => c.col.id === id).R;
+  // คาน S สองช่วง 4+4 ม. w=1000 เสาที่ 0,4 ปลายขวาชนกลางคานหลัก M (ช่วง 4 ม. เสาหัวท้าย)
+  const M = beam('M', 8, 0, 8, 4, 0), mc = [col('c', 8, 0), col('d', 8, 4)];
+  const a = E.analyze(model({ beams: [beam('S', 0, 2, 8, 2, 1000), M], columns: [col('a', 0, 2), col('b', 4, 2), ...mc] }));
+  eq('ปลายชนคานหลัก: R ปลาย 3wL/8 = 1500 ลงเสา c 750', R(a, 'c'), 750, 1e-6);
+  eq('ปลายชนคานหลัก: เสากลาง 10wL/8 = 5000', R(a, 'b'), 5000, 1e-6);
+  eq('ปลายชนคานหลัก: M− = wL²/8', a.beams[0].mn, -2000, 1e-6);
+  eq('คานหลักรับแรงจุด: M+ = PL/4', a.groups.M ? a.groups.M.mp : a.beams[1].mp, 1500, 1e-6);
+  ok('ปลายชนคานหลัก: ไม่มีคำเตือน', a.warnings.length === 0);
+  // เสาต้นเดียว + ปลายวางบนคานหลัก (เดิมแจ้งไม่เสถียร)
+  const b = E.analyze(model({ beams: [beam('S', 4, 2, 8, 2, 1000), M], columns: [col('b', 4, 2), ...mc] }));
+  eq('เสาต้นเดียว + คานหลัก: wL/2', R(b, 'b'), 2000, 1e-6); ok('เสาต้นเดียว + คานหลัก: ไม่มีคำเตือน', b.warnings.length === 0);
+  // คานริม E มีเสาต้นเดียวที่ปลาย อีกจุดวางบนปลายคานยื่น K -> K ยังเป็นคานยื่น รับแรงจุด
+  const c = E.analyze(model({ beams: [beam('E', 0, 5, 5, 5, 1000), beam('K', 4, 0, 4, 5, 0)], columns: [col('e', 0, 5), col('k1', 4, 0), col('k2', 4, 4)] }));
+  eq('คานริมวางบนคานยื่น: เสา e', R(c, 'e'), 1000 * 5 * 1.5 / 4, 1e-6);
+  eq('คานริมวางบนคานยื่น: M− ของคานยื่น', c.beams.find(x => x.id === 'K').mn, -(1000 * 5 * 2.5 / 4) * 1, 1e-6);
+  // คานตัดกันกลางช่วง ต่างมีเสาหัวท้าย -> คิดแยก (ผลเดิม) แต่แจ้งเตือน
+  const d = E.analyze(model({ beams: [beam('H', 0, 2, 4, 2, 1000), beam('V', 2, 0, 2, 4, 1000)], columns: [col('1', 0, 2), col('2', 4, 2), col('3', 2, 0), col('4', 2, 4)] }));
+  eq('คานตัดกันกลางช่วง: คิดแยก', R(d, '1'), 2000, 1e-6); ok('คานตัดกันกลางช่วง: เตือน', d.warnings.length === 1 && d.warnings[0].includes('คิดแยกกัน'));
+}
+
 console.log(fail ? `FAIL engine-test: ผิด ${fail} จาก ${pass + fail}` : `OK engine-test: ผ่าน ${pass} รายการ`);
 if (fail) process.exitCode = 1;
