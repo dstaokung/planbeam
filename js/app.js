@@ -164,6 +164,11 @@ function draw() {
     o += `<rect x="${g.X1}" y="${g.Y1}" width="${g.X2 - g.X1}" height="${g.Y2 - g.Y1}" fill="${g.err ? '#ffd9d9' : g.sel ? '#fff1b8' : tint(g.col)}"/>`;
     o += '</g>';
   });
+  // ขอบพื้นที่ไม่มีคาน: แดง = น้ำหนักพื้นหาย, ส้ม = ขอบด้านสั้นของพื้นทางเดียว
+  if (res) res.slabs.forEach(q => q.missing.forEach(e => e.segs.forEach(([a, b]) => {
+    const [X1, Y1] = e.o === 'H' ? W2S(a, e.c) : W2S(e.c, a), [X2, Y2] = e.o === 'H' ? W2S(b, e.c) : W2S(e.c, b);
+    o += `<line x1="${X1}" y1="${Y1}" x2="${X2}" y2="${Y2}" stroke="${e.lost > 0.5 ? '#e00' : '#e67e00'}" stroke-width="5" stroke-dasharray="10 6" pointer-events="none"/>`;
+  })));
   // ป้ายคาน: เสนอหลายตำแหน่งตามแนวคาน (กลาง, 1/3, 2/3, ...) ทั้งสองข้าง ให้ตัวจัดวางเลือกตำแหน่งที่ว่าง
   beamGeo.forEach(g => {
     const { b, horiz, br, col } = g;
@@ -243,6 +248,12 @@ function draw() {
   if (S.mouse && S.tool !== 'select') { const [mx, my] = W2S(S.mouse[0], S.mouse[1]); o += `<circle cx="${mx}" cy="${my}" r="5" fill="none" stroke="#e44"/>`; }
   svg.innerHTML = o;
   drawLegend();
+  const sw = $('#slabWarn');
+  if (sw) {
+    const bad = res ? res.slabs.filter(q => q.missing.length) : [];
+    sw.hidden = !bad.length; sw.classList.toggle('lost', !!(res && res.lost > 0.5));
+    sw.textContent = bad.length ? `⚠ พื้น ${bad.map(q => q.slab.name).join(', ')}: ขอบไม่มีคาน (เส้นประในผัง)` + (res.lost > 0.5 ? ` น้ำหนักพื้น ${fmt(res.lost)} กก. หายไป ผลคำนวณน้อยกว่าจริง` : '') : '';
+  }
   const hm = $('#hintM'); if (hm) { hm.hidden = !S.hiddenF; hm.textContent = S.hiddenF ? `ซ่อนค่าแรง ${S.hiddenF} คานเพราะที่ไม่พอ (ซูมเข้าเพื่อดู)` : ''; }
 }
 /* ---------- จัดวางป้ายกันซ้อน ----------
@@ -615,6 +626,7 @@ function diagramSvg(ln) {
 function renderResults() {
   const r = S.res, el = $('#tab-results'); if (!r) { el.innerHTML = ''; return; }
   let h = '';
+  if (r.lost > 0.5) h += `<div class="warn lost"><b>⚠ น้ำหนักพื้นหาย ${fmt(r.lost)} กก.</b> ขอบพื้นไม่มีคานรับ แรงในคานและเสาน้อยกว่าจริง ห้ามนำผลไปใช้จนกว่าจะใส่คาน</div>`;
   if (S.bres.warnings.length) h += S.bres.warnings.map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join('');
   if (r.warnings.length) h += r.warnings.map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join('');
   else h += `<div class="ok">สมดุลแรง: น้ำหนักทั้งหมด ${fmt(r.totalExternal)} กก. = แรงที่เสา ${fmt(r.totalReact)} กก.</div>`;
@@ -1128,7 +1140,8 @@ function openReport() {
   if (r.ext.length) h += `<p class="small">เสาชั้นบนที่ตั้งบนคานชั้นนี้ (คิดเป็นแรงจุดบนคาน): ${r.ext.map(e => `${esc(e.src.col.id)} @(${n(e.x, 2)}, ${n(e.y, 2)}) = ${n(e.P)} กก.`).join(' ; ')}</p>`;
   // 8. ตรวจสอบ
   const diff = r.totalReact - r.totalExternal;
-  h += `<h2>8. ตรวจสอบ</h2><p>น้ำหนักทั้งหมด (คาน + พื้นที่ส่งลงคาน) = ${n(r.totalExternal)} กก. ; แรงที่เสารวม = ${n(r.totalReact)} กก. ; ผลต่าง = ${n(diff, 1)} กก. ${Math.abs(diff) <= 0.5 ? '<b class="okt">สมดุล</b>' : '<b class="neg">ไม่สมดุล</b>'}</p>`;
+  h += `<h2>8. ตรวจสอบ</h2><p>น้ำหนักทั้งหมด (คาน + พื้นที่ส่งลงคาน) = ${n(r.totalExternal)} กก. ; แรงที่เสารวม = ${n(r.totalReact)} กก. ; ผลต่าง = ${n(diff, 1)} กก. ${r.lost > 0.5 ? '<b class="neg">น้ำหนักพื้นไม่ครบ</b>' : Math.abs(diff) <= 0.5 ? '<b class="okt">สมดุล</b>' : '<b class="neg">ไม่สมดุล</b>'}</p>`;
+  if (r.lost > 0.5) h += `<p style="color:#c00"><b>น้ำหนักพื้นหาย ${n(r.lost)} กก.</b> ขอบพื้นไม่มีคานรับ จึงไม่อยู่ในผลรวมข้างบน แรงในคานและเสาน้อยกว่าจริง ต้องใส่คานก่อนนำผลไปใช้</p>`;
   h += r.warnings.length ? `<p><b>ข้อสังเกต/คำเตือน</b></p><ul class="small">${r.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : '<p class="small">ไม่มีคำเตือน</p>';
   h += '</section>';
   }
@@ -1142,7 +1155,7 @@ function openReport() {
         const onBeam = w.at.slice(i + 1).some(Boolean) && B.levels[i].ext.some(e => E.near(e.x, w.x) && E.near(e.y, w.y)); return td(onBeam ? '<span class="small">ลงคาน</span>' : '-'); }).join('')}${td(w.base != null ? '<b>' + n(w.base) + '</b>' : '-')}${td(w.base != null ? n(w.base / 1000, 2) : '-')}</tr>`; });
     h += `<tr><td class="l" colspan="${2 + LVs.length}"><b>รวมแรงลงฐานราก</b></td>${td('<b>' + n(B.footing) + '</b>')}${td('<b>' + n(B.footing / 1000, 2) + '</b>')}</tr></table>
       <p class="small">ค่าในแต่ละชั้นคือ N ของเสาช่วงใต้พื้นชั้นนั้น (แรงจากคานชั้นนั้น + จากเสาชั้นบน + น้ำหนักตัวเสาช่วงนั้น) ใช้ออกแบบเสาแต่ละช่วง ; คอลัมน์ “ลงฐานราก” = N ของเสาชั้นล่างสุด (เสาตอม่อ) ใช้ออกแบบฐานราก ; “ลงคาน” = เสาตั้งบนคานชั้นนั้น (แรงไปรวมในเสาที่รับคาน)</p>
-      <p>ตรวจสมดุลทั้งอาคาร: น้ำหนักทุกชั้นรวมน้ำหนักเสา = ${n(B.total)} กก. ; แรงลงฐานรากรวม = ${n(B.footing)} กก. ; ${Math.abs(B.total - B.footing) <= 0.5 ? '<b class="okt">สมดุล</b>' : '<b class="neg">ไม่สมดุล</b>'}</p>
+      <p>ตรวจสมดุลทั้งอาคาร: น้ำหนักทุกชั้นรวมน้ำหนักเสา = ${n(B.total)} กก. ; แรงลงฐานรากรวม = ${n(B.footing)} กก. ; ${B.lost > 0.5 ? '<b class="neg">น้ำหนักพื้นไม่ครบ</b>' : Math.abs(B.total - B.footing) <= 0.5 ? '<b class="okt">สมดุล</b>' : '<b class="neg">ไม่สมดุล</b>'}</p>
       ${B.warnings.length ? `<ul class="small">${B.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}</section>`;
   }
   const css = `@page{size:A4;margin:14mm 12mm}*{box-sizing:border-box}body{font:12px/1.45 Tahoma,"Noto Sans Thai","Sarabun",sans-serif;color:#111;margin:0 auto;max-width:186mm;padding:8px}

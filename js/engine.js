@@ -165,7 +165,9 @@
     const warnings = [];
     if (out.every(r => !r.lines.some(l => l.error)) && Math.abs(footing - own) > 0.5)
       warnings.push(`สมดุลทั้งอาคารคลาดเคลื่อน: น้ำหนักทุกชั้น ${own.toFixed(0)} กก. แต่แรงลงฐานราก ${footing.toFixed(0)} กก.`);
-    return { levels: out, rows, footing, total: own, warnings };
+    out.forEach(r => { if (r.lost > 0.5) warnings.push(`${r.name}: น้ำหนักพื้น ${r.lost.toFixed(0)} กก. หายไปจากการคำนวณ เพราะขอบพื้นไม่มีคานรับ แรงลงฐานรากจึงน้อยกว่าจริง`); });
+    const lost = out.reduce((s, r) => s + r.lost, 0);
+    return { levels: out, rows, footing, total: own, lost, warnings };
   }
 
   function defaultModel() {
@@ -355,7 +357,7 @@
     const w = d.DL + LLs;
     const V = (c, a, b, q) => ({ o: 'V', c, a, b, q });   // ขอบแนวตั้ง x=c ช่วง y=a..b
     const H = (c, a, b, q) => ({ o: 'H', c, a, b, q });
-    let edges = [], kind = '';
+    let edges = [], kind = '', oneWay = false;
     if (s.type === 'precast') {
       if (s.dir === 'X') {            // แผ่นพาดตามแกน x -> ลงคานแนวตั้งซ้าย-ขวา
         const L = s.span ? +s.span : lx, q = w * L / 2; kind = `สำเร็จรูปพาด X L=${L.toFixed(2)}`;
@@ -367,7 +369,7 @@
     } else {                           // หล่อในที่
       const sh = Math.min(lx, ly), lg = Math.max(lx, ly);
       if (lg / sh >= 2) {              // ทางเดียว พาดด้านสั้น
-        const q = w * sh / 2; kind = 'หล่อในที่ ทางเดียว';
+        const q = w * sh / 2; kind = 'หล่อในที่ ทางเดียว'; oneWay = true;
         edges = ly <= lx ? [H(y1, x1, x2, q), H(y2, x1, x2, q)] : [V(x1, y1, y2, q), V(x2, y1, y2, q)];
       } else {                         // สองทาง: ค่าเทียบเท่า
         const m = sh / lg, cs = sh / 3, cl = cs * (3 - m * m) / 2;
@@ -376,7 +378,7 @@
         else edges = [V(x1, y1, y2, cs * w), V(x2, y1, y2, cs * w), H(y1, x1, x2, cl * w), H(y2, x1, x2, cl * w)];
       }
     }
-    return { edges, kind, w, lx, ly, DL: d.DL, LL: LLs, t: d.t, finish: d.finish, customDL: d.custom };
+    return { edges, kind, oneWay, w, lx, ly, DL: d.DL, LL: LLs, t: d.t, finish: d.finish, customDL: d.custom };
   }
 
   /* ---------- วิเคราะห์ทั้งแบบ ---------- */
@@ -473,22 +475,34 @@
     });
     // 4) น้ำหนักจากพื้น
     const slabInfo = [];
-    let totalExternal = 0;
+    let totalExternal = 0, lost = 0;   // lost = น้ำหนักพื้นที่ขอบไม่มีคานรับ (ไม่อยู่ใน totalExternal)
     beams.forEach(b => { totalExternal += b.w * (b.s1 - b.s0); });
     (model.slabs || []).forEach(sl => {
-      const info = slabEdges(sl, L); info.slab = sl; info.assigned = 0; slabInfo.push(info);
+      const info = slabEdges(sl, L); info.slab = sl; info.assigned = 0; info.missing = []; slabInfo.push(info);
       info.edges.forEach(ed => {
-        const len = ed.b - ed.a; let covered = 0;
-        beams.forEach(bm => {
+                beams.forEach(bm => {
           if (bm.dir !== ed.o || !near(bm.c, ed.c)) return;
           const a = Math.max(ed.a, bm.s0), b2 = Math.min(ed.b, bm.s1);
           if (b2 - a < EPS) return;
           bm.line.pieces.push({ s0: a, s1: b2, w: ed.q, src: sl.name || sl.id });
           bm.pieceSum = (bm.pieceSum || 0);
-          covered += b2 - a; totalExternal += ed.q * (b2 - a); info.assigned += ed.q * (b2 - a);
+          totalExternal += ed.q * (b2 - a); info.assigned += ed.q * (b2 - a);
         });
-        if (covered < len - 5 * EPS) warnings.push(`พื้น ${sl.name || sl.id}: ขอบ ${ed.o === 'H' ? 'y' : 'x'}=${ed.c.toFixed(2)} ไม่มีคานรองรับตลอดช่วง (ขาด ${(len - covered).toFixed(2)} ม.)`);
+        const segs = uncovered(model, ed.o === 'H', ed.c, ed.a, ed.b), miss = segs.reduce((s, [p, q]) => s + q - p, 0);
+        if (!segs.length) return;
+        const kg = ed.q * miss; lost += kg; info.missing.push({ o: ed.o, c: ed.c, segs, lost: kg });
+        warnings.push(`พื้น ${sl.name || sl.id}: ขอบ ${ed.o === 'H' ? 'y' : 'x'}=${ed.c.toFixed(2)} ไม่มีคานรองรับตลอดช่วง (ขาด ${miss.toFixed(2)} ม.) น้ำหนักพื้น ${kg.toFixed(0)} กก. หายไปจากการคำนวณ ต้องใส่คานที่ขอบนี้`);
       });
+      // พื้นหล่อในที่ทางเดียว: ต้องมีคานรอบ ตรวจขอบด้านสั้น (ไม่รับแรงพื้นในการคำนวณ) ด้วย
+      if (info.oneWay) {
+        const x1 = Math.min(sl.x1, sl.x2), x2 = Math.max(sl.x1, sl.x2), y1 = Math.min(sl.y1, sl.y2), y2 = Math.max(sl.y1, sl.y2);
+        const ends = info.edges[0].o === 'H' ? [['V', x1, y1, y2], ['V', x2, y1, y2]] : [['H', y1, x1, x2], ['H', y2, x1, x2]];
+        ends.forEach(([o, c, a, b]) => {
+          const segs = uncovered(model, o === 'H', c, a, b); if (!segs.length) return;
+          info.missing.push({ o, c, segs, lost: 0 });
+          warnings.push(`พื้น ${sl.name || sl.id}: ขอบด้านสั้น ${o === 'H' ? 'y' : 'x'}=${c.toFixed(2)} ไม่มีคาน (ขาด ${segs.reduce((s, [p, q]) => s + q - p, 0).toFixed(2)} ม.) พื้นหล่อในที่ทางเดียวควรมีคานรอบ`);
+        });
+      }
     });
     // 5) ลำดับการคำนวณ: คานที่ถูกวางบนแนวอื่นต้องคำนวณก่อน
     // 4b) แรงจุดจากภายนอก (เสาชั้นบนที่ไม่มีเสาชั้นนี้รองรับ) -> ลงคานที่ผ่านตำแหน่งนั้น
@@ -577,7 +591,7 @@
     const unsolved = lines.some(l => l.error);
     if (!unsolved && Math.abs(totalReact - totalExternal) > 0.5)
       warnings.push(`สมดุลแรงคลาดเคลื่อน: น้ำหนักทั้งหมด ${totalExternal.toFixed(0)} กก. แต่แรงที่เสา ${totalReact.toFixed(0)} กก.`);
-    return { lines, beams: beamRes, groups, columns: colList, slabs: slabInfo, warnings, totalExternal, totalReact, loads: L, order };
+    return { lines, beams: beamRes, groups, columns: colList, slabs: slabInfo, warnings, totalExternal, totalReact, lost, loads: L, order };
   }
 
   /* จุดที่ควรแบ่งคาน: เสาที่อยู่บนคาน และคานแนวตั้งฉากที่ตัดผ่าน/มาชน (ไม่นับที่ปลายคานเอง)
