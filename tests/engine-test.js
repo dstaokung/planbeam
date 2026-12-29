@@ -311,5 +311,35 @@ const G = (r, name) => r.groups[name];
   ok('คำเตือนรวมทั้งอาคาร', B.lost === 1200 && B.warnings.some(w => w.includes('1200 กก.')));
 }
 
+// 24) แรงที่ใส่เอง
+{
+  const cs = [col('1', 0, 0), col('2', 6, 0)], R = (r, id) => r.columns.find(c => c.col.id === id).R;
+  const run = (loads, o) => E.analyze(model({ beams: [Object.assign(beam('B', 0, 0, 6, 0, 0), { loads }, o)], columns: cs }));
+  const p = run([{ type: 'P', v: 3000, a: 2 }]);
+  eq('แรงจุด P a=2 L=6: R1 = Pb/L', R(p, '1'), 2000, 1e-6); eq('แรงจุด: M = Pab/L', p.groups.B1 ? p.groups.B1.mp : p.beams[0].mp, 4000, 1e-6);
+  eq('วาดคานกลับทิศ ผลเท่ากัน', R(run([{ type: 'P', v: 3000, a: 2 }], { x1: 6, x2: 0 }), '1'), 2000, 1e-6);
+  const w = run([{ type: 'w', v: 600, a: 0, b: 3 }]);
+  eq('แรงแผ่ครึ่งช่วง: R1 = 3wL/8', R(w, '1'), 1350, 1e-6); eq('แรงแผ่ครึ่งช่วง: M+ = R²/2w', w.beams[0].mp, 1350 * 1350 / 1200, 2);
+  eq('แรงรวมสมดุล', w.totalExternal, w.totalReact, 1e-6);
+  eq('แรงลบ = ยกขึ้น', R(run([{ type: 'P', v: -600, a: 3 }]), '1'), -300, 1e-6);
+  const out = run([{ type: 'P', v: 1000, a: 7 }]);
+  ok('แรงนอกคาน: เตือน ไม่คิด', out.totalExternal === 0 && out.warnings.some(x => x.includes('อยู่นอกคาน')));
+  // แรงจุดตรงรอยแบ่งต้องไม่หายและไม่ซ้ำ
+  const ls = [{ type: 'P', v: 100, a: 0 }, { type: 'P', v: 200, a: 2 }, { type: 'P', v: 300, a: 6 }, { type: 'w', v: 50, a: 1, b: 5 }];
+  const a = E.sliceLoads(ls, 0, 2, 6), b = E.sliceLoads(ls, 2, 6, 6);
+  ok('แบ่งคาน: แรงจุดไม่ซ้ำ', a.filter(q => q.type === 'P').map(q => q.v).join() === '100' && b.filter(q => q.type === 'P').map(q => q.v + '@' + q.a).join() === '200@0,300@4');
+  ok('แบ่งคาน: แรงแผ่ถูกตัดตามช่วง', a[1].a === 1 && a[1].b === 2 && b[2].a === 0 && b[2].b === 3);
+  const f1 = run(ls), f2 = E.analyze(model({ beams: [Object.assign(beam('Ba', 0, 0, 2, 0, 0), { loads: a }), Object.assign(beam('Bb', 2, 0, 6, 0, 0), { loads: b })], columns: cs }));
+  eq('แบ่งคาน: แรงปฏิกิริยาเท่าเดิม', R(f2, '1'), R(f1, '1'), 1e-6);
+  const nm = E.normalizeModel({ beams: [{ id: 'B', x1: 0, y1: 0, x2: 6, y2: 0, loads: [{ type: 'P', v: '500', a: '1' }, { type: 'P', v: 'x', a: 1 }, { type: 'w', v: 5, a: 3, b: 2 }] }] });
+  ok('อ่านไฟล์: เก็บแรงที่ถูกต้อง ตัดที่ผิดพร้อมแจ้ง', nm.model.beams[0].loads.length === 1 && nm.model.beams[0].loads[0].v === 500 && nm.notes.length === 2);
+  // แรงลงหัวเสาชั้นบน ส่งถึงฐานราก
+  const base = E.normalizeBuilding(JSON.parse(JSON.stringify(require('../examples/two-storey-house.json')))).building, f0 = E.analyzeBuilding(base).levels[0].stack.find(s => s.col.id === '2B').N;
+  base.levels[1].columns.find(c => c.id === '2B').P = 5000;
+  const rb = E.analyzeBuilding(base);
+  eq('แรงหัวเสา 2B ชั้นบน +5000 ถึงฐานราก', rb.levels[0].stack.find(s => s.col.id === '2B').N - f0, 5000, 1e-6);
+  ok('แรงหัวเสา: อาคารสมดุล', rb.warnings.length === 0 && Math.abs(rb.footing - rb.total) < 1e-6);
+}
+
 console.log(fail ? `FAIL engine-test: ผิด ${fail} จาก ${pass + fail}` : `OK engine-test: ผ่าน ${pass} รายการ`);
 if (fail) process.exitCode = 1;

@@ -93,6 +93,21 @@
   }
 
 
+  /* ===== แรงที่ผู้ใช้ใส่เอง =====
+   * คาน: b.loads = [{ type:'P', v: กก., a, note } | { type:'w', v: กก./ม., a, b, note }]
+   *      a, b = ระยะจากปลายซ้าย (คานนอน) / ปลายบน (คานตั้ง) ไม่ขึ้นกับทิศที่วาด ; ค่าบวก = กดลง
+   * เสา: c.P = แรงแนวดิ่งลงหัวเสา (กก.), c.Pnote */
+  const beamLen = b => Math.max(Math.abs(b.x2 - b.x1), Math.abs(b.y2 - b.y1));
+  // แรงส่วนที่อยู่ในช่วง u..v ของคานเดิม (ใช้ตอนแบ่งคาน) ; แรงจุดตรงรอยแบ่งอยู่กับชิ้นถัดไปชิ้นเดียว
+  function sliceLoads(loads, u, v, L) {
+    const r = x => Math.round(x * 1e6) / 1e6;
+    return (loads || []).flatMap(q => {
+      if (q.type === 'P') return (q.a >= u - EPS && q.a < v - EPS) || (near(v, L) && q.a >= v - EPS) ? [Object.assign({}, q, { a: r(Math.max(0, q.a - u)) })] : [];
+      const a = Math.max(q.a, u), b = Math.min(q.b, v);
+      return b - a > EPS ? [Object.assign({}, q, { a: r(a - u), b: r(b - u) })] : [];
+    });
+  }
+
   /* ===== หลายชั้น ===== */
   const DEF_COL = 0.2;
   // อ่านไฟล์ทั้งอาคาร: schema 3 (levels) หรือไฟล์ชั้นเดียวรุ่นก่อน -> { building, notes }
@@ -145,7 +160,8 @@
       r.stack = r.columns.map(c => {
         const f = fromAbove.get(c.col), ab = f ? f.P : 0;
         const sw = H > 0 ? (c.col.cx ?? DEF_COL) * (c.col.cy ?? DEF_COL) * H * gc : 0;
-        return { col: c.col, R: c.R, above: ab, aboveFrom: f ? f.src : [], sw, N: c.R + ab + sw };
+        const P = +c.col.P || 0;   // แรงที่ใส่เองที่หัวเสา
+        return { col: c.col, R: c.R, above: ab, aboveFrom: f ? f.src : [], sw, P, N: c.R + ab + sw + P };
       });
       r.ext = ext; r.height = H; r.name = L.name;
       out[i] = r;
@@ -161,7 +177,7 @@
     rows.forEach(w => { const lo = w.at.findIndex(Boolean); w.low = lo; w.id = w.at[lo].col.id; w.base = lo === 0 ? w.at[0].N : null; });
     rows.sort((p, q) => p.low - q.low || String(p.id).localeCompare(String(q.id), 'th', { numeric: true }));
     const footing = out[0] ? out[0].stack.reduce((s, x) => s + x.N, 0) : 0;
-    const own = out.reduce((s, r) => s + r.totalExternal - r.ext.reduce((t, e) => t + e.P, 0) + r.stack.reduce((t, x) => t + x.sw, 0), 0);
+    const own = out.reduce((s, r) => s + r.totalExternal - r.ext.reduce((t, e) => t + e.P, 0) + r.stack.reduce((t, x) => t + x.sw + x.P, 0), 0);
     const warnings = [];
     if (out.every(r => !r.lines.some(l => l.error)) && Math.abs(footing - own) > 0.5)
       warnings.push(`สมดุลทั้งอาคารคลาดเคลื่อน: น้ำหนักทุกชั้น ${own.toFixed(0)} กก. แต่แรงลงฐานราก ${footing.toFixed(0)} กก.`);
@@ -226,12 +242,21 @@
       const o = Object.assign({}, b, { id: str(b.id, 'B' + (i + 1)), group: str(b.group, '-'), x1: num(b.x1), y1: num(b.y1), x2: num(b.x2), y2: num(b.y2) });
       ['b', 'h'].forEach(k => { if (o[k] == null) return; if (pos(o[k])) o[k] = num(o[k]); else { notes.push(`คาน ${o.id}: ${k} = "${o[k]}" ไม่ถูกต้อง ใช้ค่าตั้งต้น`); delete o[k]; } });
       if (o.extraUDL != null) { if (fin(o.extraUDL)) o.extraUDL = num(o.extraUDL); else { notes.push(`คาน ${o.id}: น้ำหนักเพิ่มไม่ถูกต้อง ใช้ 0`); delete o.extraUDL; } }
+      if (o.loads != null) {
+        const ls = (Array.isArray(o.loads) ? o.loads : []).flatMap(q => {
+          const w = q && q.type === 'w';
+          if (!q || (q.type !== 'P' && !w) || !fin(q.v) || !fin(q.a) || num(q.a) < 0 || (w && !(fin(q.b) && num(q.b) > num(q.a)))) { notes.push(`คาน ${o.id}: ตัดแรงที่ใส่เองที่ข้อมูลไม่ถูกต้อง`); return []; }
+          return [Object.assign({ type: q.type, v: num(q.v), a: num(q.a) }, w ? { b: num(q.b) } : {}, q.note ? { note: String(q.note) } : {})];
+        });
+        if (ls.length) o.loads = ls; else delete o.loads;
+      }
       beams.push(o);
     });
     (Array.isArray(src.columns) ? src.columns : []).forEach((c, i) => {
       if (!c || !fin(c.x) || !fin(c.y)) { notes.push(`ตัดเสาลำดับที่ ${i + 1} (${c && c.id || 'ไม่มีรหัส'}): พิกัดไม่ครบ`); return; }
       const o = Object.assign({}, c, { id: str(c.id, 'C' + (i + 1)), x: num(c.x), y: num(c.y) });
       ['cx', 'cy'].forEach(k => { if (o[k] == null) return; if (pos(o[k])) o[k] = num(o[k]); else { notes.push(`เสา ${o.id}: ขนาด ${k} = "${o[k]}" ไม่ถูกต้อง ใช้ค่าตั้งต้น`); delete o[k]; } });
+      if (o.P != null) { if (fin(o.P)) o.P = num(o.P); else { notes.push(`เสา ${o.id}: แรงที่หัวเสาไม่ถูกต้อง ใช้ 0`); delete o.P; } }
       columns.push(o);
     });
     (Array.isArray(src.slabs) ? src.slabs : []).forEach((s, i) => {
@@ -505,6 +530,23 @@
       }
     });
     // 5) ลำดับการคำนวณ: คานที่ถูกวางบนแนวอื่นต้องคำนวณก่อน
+    // 4a) แรงที่ใส่เองบนคาน
+    const userLoads = [];
+    beams.forEach(bm => (bm.src.loads || []).forEach(q => {
+      const len = bm.s1 - bm.s0, v = +q.v || 0, note = q.note || ''; if (!v) return;
+      if (q.type === 'P') {
+        if (!(q.a >= 0 && q.a <= len + EPS)) { warnings.push(`คาน ${bm.id}: แรงจุด ${v} กก. ที่ระยะ ${q.a} ม. อยู่นอกคาน (คานยาว ${len.toFixed(2)} ม.) ไม่ถูกนำมาคิด`); return; }
+        const s = bm.s0 + Math.min(q.a, len);
+        bm.line.points.push({ s, P: v, from: `ใส่เอง ${bm.id}${note ? ': ' + note : ''}`, user: true }); totalExternal += v;
+        userLoads.push({ beam: bm.id, type: 'P', v, s0: s, s1: s, a: q.a, b: q.a, note, total: v });
+      } else {
+        const a = Math.max(0, q.a), b2 = Math.min(len, q.b);
+        if (q.b > len + EPS) warnings.push(`คาน ${bm.id}: แรงแผ่ ${v} กก./ม. ช่วง ${q.a}–${q.b} ม. เลยปลายคาน (คานยาว ${len.toFixed(2)} ม.) คิดเฉพาะส่วนที่อยู่บนคาน`);
+        if (!(b2 - a > EPS)) return;
+        bm.line.pieces.push({ s0: bm.s0 + a, s1: bm.s0 + b2, w: v, src: `${bm.id}${note ? ': ' + note : ''}`, user: true }); totalExternal += v * (b2 - a);
+        userLoads.push({ beam: bm.id, type: 'w', v, s0: bm.s0 + a, s1: bm.s0 + b2, a, b: b2, note, total: v * (b2 - a) });
+      }
+    }));
     // 4b) แรงจุดจากภายนอก (เสาชั้นบนที่ไม่มีเสาชั้นนี้รองรับ) -> ลงคานที่ผ่านตำแหน่งนั้น
     (opts.ext || []).forEach(e => {
       const cand = lines.filter(ln => { const c = ln.dir === 'H' ? e.y : e.x, sx = ln.dir === 'H' ? e.x : e.y; return near(c, ln.c) && sx >= ln.s0 - EPS && sx <= ln.s1 + EPS; });
@@ -591,7 +633,7 @@
     const unsolved = lines.some(l => l.error);
     if (!unsolved && Math.abs(totalReact - totalExternal) > 0.5)
       warnings.push(`สมดุลแรงคลาดเคลื่อน: น้ำหนักทั้งหมด ${totalExternal.toFixed(0)} กก. แต่แรงที่เสา ${totalReact.toFixed(0)} กก.`);
-    return { lines, beams: beamRes, groups, columns: colList, slabs: slabInfo, warnings, totalExternal, totalReact, lost, loads: L, order };
+    return { lines, beams: beamRes, groups, columns: colList, slabs: slabInfo, warnings, totalExternal, totalReact, lost, userLoads, loads: L, order };
   }
 
   /* จุดที่ควรแบ่งคาน: เสาที่อยู่บนคาน และคานแนวตั้งฉากที่ตัดผ่าน/มาชน (ไม่นับที่ปลายคานเอง)
@@ -635,6 +677,6 @@
     return pts;
   }
 
-  const api = { analyze, analyzeBuilding, normalizeBuilding, defaultBuilding, levelModel, diagram, defaultModel, normalizeModel, designParams, STEEL_FY, DEFAULT_DESIGN, DL_LIB, LL_LIB, parseLoadLines, slabEdges, slabDL, splitPoints, uncovered, solveBeam, near, EPS, SCHEMA };
+  const api = { beamLen, sliceLoads, analyze, analyzeBuilding, normalizeBuilding, defaultBuilding, levelModel, diagram, defaultModel, normalizeModel, designParams, STEEL_FY, DEFAULT_DESIGN, DL_LIB, LL_LIB, parseLoadLines, slabEdges, slabDL, splitPoints, uncovered, solveBeam, near, EPS, SCHEMA };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BeamEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -34,6 +34,7 @@ input[type=number],input[type=text],select{width:100%;font:inherit;padding:3px 6
 .warn.lost,#slabWarn.lost{background:#ffe1e1;border-color:#e08a8a;color:#a00000}
 #slabWarn{position:absolute;bottom:44px;left:10px;max-width:70%;background:#fff3cd;border:1px solid #f0d78a;border-radius:5px;padding:5px 9px;font-size:13px;font-weight:600;pointer-events:none}
 #slabWarn[hidden]{display:none}
+.lds td{padding:2px}.lds input{padding:2px 3px;min-width:46px}.lds button{padding:1px 6px}
 .ok{background:#e4f6e8;border:1px solid #9bd3a8;padding:6px 8px;border-radius:5px;margin:4px 0;font-size:12.5px}
 .big{font-size:15px;font-weight:600}
 .neg{color:#c0392b}
