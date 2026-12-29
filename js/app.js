@@ -650,7 +650,7 @@ function renderResults() {
 }
 
 const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</h3><ol>
-<li>กด <b>โหลดตัวอย่าง</b> เพื่อดูแบบชั้นล่าง A-02 หรือกด <b>ใหม่</b> แล้วตั้งค่าที่แท็บ “ข้อมูลทั่วไป”</li>
+<li>เลือก <b>โหลดตัวอย่าง…</b> เพื่อดูบ้าน 2 ชั้น หรือแบบชั้นล่าง A-02 หรือกด <b>ใหม่</b> แล้วตั้งค่าที่แท็บ “ข้อมูลทั่วไป”</li>
 <li>กด <b>+ คาน</b> (วาดยาวผ่านเสา/คานขวางได้ โปรแกรมแบ่งเป็นช่วงที่จุดนั้นให้ และไม่สร้างซ้ำทับคานเดิม คานเดิมแบ่งได้ด้วยปุ่ม “แบ่งที่จุดตัด”) คลิกจุดเริ่มและจุดจบ (คานเอียงจะถูกจัดให้ตรงแนวนอน/แนวตั้งอัตโนมัติ) คานยาวที่ต้องการแบ่งชื่อกลุ่ม ให้วาดเป็นหลายท่อนต่อกัน หรือใช้ปุ่ม “แบ่งคานตรงกลาง”</li>
 <li>กด <b>+ เสา</b> แล้วคลิกตำแหน่งเสา (จะ snap เข้าจุดกริด/ปลายคาน) ขนาดเสาแก้ได้ในแท็บ “รายการที่เลือก” เสาต้นถัดไปจะใช้ขนาดเดียวกับต้นล่าสุด</li>
 <li>ผังวาดคานกว้างตามขนาด b จริง และเสาตามขนาดจริง เลือก <b>สีคาน</b> ที่แถบเครื่องมือ: ตามกลุ่ม หรือตามขนาด b×h (ดูคำอธิบายสีที่มุมขวาบนของผัง)</li>
@@ -912,10 +912,11 @@ function wire() {
   syncShow();
   $('#optColorBy').value = S.colorBy;
   $('#optColorBy').onchange = e => { S.colorBy = e.target.value; try { localStorage.setItem('planBeam.colorBy', S.colorBy); } catch (x) {} draw(); };
-  $('#btnExample').onclick = async () => {
+  $('#selExample').onchange = async e => {
+    const file = `examples/${e.target.value}.json`; if (!e.target.value) return; e.target.value = '';
     try {
-      const r = await fetch('examples/ground-floor.json'); const j = await r.json(); loadModel(j, 'ตัวอย่าง'); setTab('results');
-    } catch (err) { alert('โหลดไฟล์ตัวอย่างไม่ได้ (ถ้าเปิดไฟล์โดยตรงจากดิสก์ ให้ใช้ปุ่ม “เปิด .json” เลือก examples/ground-floor.json หรือเปิดผ่านเว็บเซิร์ฟเวอร์/GitHub Pages)'); }
+      const r = await fetch(file); const j = await r.json(); loadModel(j, 'ตัวอย่าง'); setTab('results');
+    } catch (err) { alert(`โหลดไฟล์ตัวอย่างไม่ได้ (ถ้าเปิดไฟล์โดยตรงจากดิสก์ ให้ใช้ปุ่ม “เปิด .json” เลือก ${file} หรือเปิดผ่านเว็บเซิร์ฟเวอร์/GitHub Pages)`); }
   };
   $('#btnNew').onclick = () => { if (!confirm('เริ่มโครงการใหม่? (ข้อมูลปัจจุบันย้อนกลับได้ด้วยปุ่มย้อนกลับ)')) return; snapshot(); const m = E.defaultBuilding(); m.grid.x = [{ n: '1', v: 0 }, { n: '2', v: 4 }]; m.grid.y = [{ n: 'A', v: 0 }, { n: 'B', v: 4 }]; S.bld = m; S.lv = 0; S.sel = null; commit(); fit(); };
   $('#btnSave').onclick = () => download((S.model.meta.name || 'beam-plan') + '.json', JSON.stringify({ ...S.bld, meta: { ...S.bld.meta, schema: E.SCHEMA, appVersion: VER.version } }, null, 1), 'application/json');
