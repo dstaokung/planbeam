@@ -1103,12 +1103,13 @@ function openReport() {
   // หัวกระดาษของหน้าเกณฑ์ออกแบบ
   // หัวกระดาษแบบเดียวกับหน้ารายการคำนวณ (ใช้ทั้งหน้า Design Criteria และหน้าคำนวณ)
   const docHead = (title, lvName) => `<h1>${title}</h1>
-    <table class="kv"><tr><th>โครงการ</th><td colspan="3">${esc(M.name)}</td></tr>
-    <tr><th>เจ้าของ</th><td colspan="3">${esc(M.owner || '-')}</td></tr>
-    <tr><th>สถานที่ก่อสร้าง</th><td colspan="3">${esc(M.location || '-')}</td></tr>
-    <tr><th>วิศวกรโยธา</th><td>${esc(M.engineer || '-')}</td><th>เลขทะเบียน กว.</th><td>${esc(M.license || '-')}</td></tr>
-    <tr><th>ชั้น</th><td>${esc(lvName || (S.bld.levels.length > 1 ? 'ทุกชั้น (' + S.bld.levels.length + ' ชั้น)' : curLv().name))}</td><th>วันที่</th><td>${today}</td></tr>
-    <tr><th>โปรแกรม</th><td colspan="3">PlanBeam v${VER.version}</td></tr></table>`;
+    <table class="kv"><tr><th>โครงการ</th><td>${esc(M.name)}</td><th>วันที่</th><td>${today}</td></tr>
+    <tr><th>เจ้าของ</th><td>${esc(M.owner || '-')}</td><th>ชั้น</th><td>${esc(lvName || (S.bld.levels.length > 1 ? 'ทุกชั้น (' + S.bld.levels.length + ' ชั้น)' : curLv().name))}</td></tr>
+    <tr><th>สถานที่ก่อสร้าง</th><td>${esc(M.location || '-')}</td><th>โปรแกรม</th><td>PlanBeam v${VER.version}</td></tr>
+    <tr><th>วิศวกรโยธา</th><td>${esc(M.engineer || '-')}</td><th>เลขทะเบียน กว.</th><td>${esc(M.license || '-')}</td></tr></table>`;
+  // แต่ละหัวข้อใหญ่ = ตาราง 1 ตัว: thead (ข้อมูลโครงการ) และ tfoot (ที่ว่างช่องลงชื่อ) ถูกพิมพ์ซ้ำทุกหน้า
+  const wrapEnd = '</td></tr></tbody><tfoot><tr><td><div class="fsp"></div></td></tr></tfoot></table>';
+  const page = (title, lvName) => `${wrapEnd}<table class="wrap pg"><thead><tr><td>${docHead(title, lvName)}</td></tr></thead><tbody><tr><td>`;
   const kv = (a, b, c, u) => `<tr><td class="l">${a}</td><td class="l">${b}</td><td>=</td><td>${c}</td><td class="l">${u}</td></tr>`;
   // รายการน้ำหนักบรรทุกที่เลือกแสดง (คลังจาก Excel + รายการเพิ่มเอง) ; คอนกรีตใช้ค่าในโมเดล
   const dlRows = [...E.DL_LIB.filter(x => D.dl.includes(x.k)).map(x => x.k === 'rc' ? { ...x, v: L.concrete } : x), ...E.parseLoadLines(D.dlExtra)];
@@ -1120,14 +1121,14 @@ function openReport() {
     const nm = (multiLv ? LVv.name + ':' : '') + (s.name || s.id);
     (tUsed.get(k) || tUsed.set(k, { dl, ids: [] }).get(k)).ids.push(nm);
     const ll = s.LL != null && s.LL !== '' ? +s.LL : L.LL; (llUsed.get(ll) || llUsed.set(ll, []).get(ll)).push(nm); }));
-  h += `<section class="pg crit">${docHead('เกณฑ์การออกแบบ (Structure Design Criteria)')}
+  h += `${page('เกณฑ์การออกแบบ (Structure Design Criteria)')}<section class="crit">
     <h2>1. Reinforced Concrete</h2><h3>1.1 Code of Practices</h3><ol class="small">${codes.map(c => `<li>${esc(c)}</li>`).join('')}</ol>
     <h3>1.2 Material Properties</h3><table class="crt">
     ${kv("Concrete fc' at 28 days (Cylinder)", '', n(dp.fcp), 'ksc.')}${kv("Allowable Stress of Concrete", "fc = 0.375 fc'", n(dp.fc, 3), 'ksc.')}${kv('Allowable Stress of Shear', "vc = 0.29 √fc'", n(dp.vc, 3), 'ksc.')}
     ${kv('Elastic Modulus of Steel', 'Es', n(dp.Es), 'ksc.')}${kv('Elastic Modulus of Concrete', "Ec = 15,120 √fc'", n(dp.Ec), 'ksc.')}${kv('Modular ratio', 'n = Es / Ec', n(dp.n, 2), '')}</table>
     <table><tr><th class="l">Design Parameter</th>${dp.steel.map(s => `<th>${s.grade}</th>`).join('')}<th></th></tr>
     ${[['Yield stress , fy', 'fy', 0, 'ksc.'], ['Allowable Stress of Steel , fs = 0.5 fy', 'fs', 0, 'ksc.'], ['k = 1 / (1 + fs / (n·fc))', 'k', 3, ''], ['j = 1 − k/3', 'j', 3, ''], ['R = 0.5·fc·k·j', 'R', 3, 'ksc.']].map(([t, key, d, u]) => `<tr><td class="l">${t}</td>${dp.steel.map(s => td(n(s[key], d))).join('')}<td class="l">${u}</td></tr>`).join('')}</table>
-    </section><section class="pg crit">${docHead('เกณฑ์การออกแบบ (Structure Design Criteria) (ต่อ)')}
+    </section>${page('เกณฑ์การออกแบบ (Structure Design Criteria) (ต่อ)')}<section class="crit">
     <h2>2. Loading Condition</h2>
     <h3>2.1 Dead Load</h3><table class="crt">${dlRows.map(x => kv('DL.', esc(x.name), n(x.v), esc(x.u))).join('') || '<tr><td class="l">-</td></tr>'}</table>
     <h3>2.2 Live Load</h3><table class="crt">${llRows.map(x => kv('LL.', esc(x.name), n(x.v), esc(x.u))).join('') || '<tr><td class="l">-</td></tr>'}</table>
@@ -1144,7 +1145,7 @@ function openReport() {
   const r = S.bres.levels[li], m = S.model, L = m.loads, LVc = curLv();
   const lineNo = new Map(); r.order.forEach((ln, k) => lineNo.set(ln, k + 1));
   const lineRef = name => { const ln = r.lines.find(l => l.name === name); return ln ? `แนว ${lineNo.get(ln)}` : esc(name); };
-  h += `<header class="doc pg">${docHead(nLv > 1 ? `รายการคำนวณ: ${esc(LVc.name)} (แรงในคานและเสา)` : 'รายการคำนวณ: แรงในคานและเสา', LVc.name)}</header>`;
+  h += page(nLv > 1 ? `รายการคำนวณ: ${esc(LVc.name)} (แรงในคานและเสา)` : 'รายการคำนวณ: แรงในคานและเสา', LVc.name);
   h += `<h2>1. ข้อมูลและสมมติฐาน</h2><ul class="small">
     ${nLv > 1 ? `<li>${esc(lvLabel(LVc.name))} (ชั้นที่ ${li + 1} จาก ${nLv} นับจากล่าง) ; คำนวณจากชั้นบนสุดลงล่าง เสาต่อกันระหว่างชั้นด้วยตำแหน่ง (x, y) เดียวกัน ; เสาชั้นบนที่ไม่มีเสาชั้นนี้รองรับ ส่งแรงเป็นแรงจุดลงคานชั้นนี้</li>` : ''}
     <li>${LVc.height ? `ความสูงชั้น ${n(LVc.height, 2)} ม. ; น้ำหนักตัวเสา = ขนาดเสาชั้นนี้ × ${n(LVc.height, 2)} × ${n(L.concrete)}` : 'ไม่ได้กำหนดความสูงชั้น จึงไม่คิดน้ำหนักตัวเสา'}</li>
@@ -1161,14 +1162,14 @@ function openReport() {
     .map(([k, c]) => `<span class="lg"><i style="background:${tint(c)};border-color:${c}"></i>${esc(k)}</span>`).join(' ');
   h += `<section><h2>2. ผังคาน–พื้น–เสา</h2>${p1.svg}<p class="small">${S.colorBy === 'size' ? 'สีคานตามขนาด b×h (ซม.)' : 'สีคานตามกลุ่ม'}: ${legend} ; ชื่อพื้นแสดงความหนา (สีแดง = ต่างจากค่าตั้งต้น)</p></section>`;
   // 3. น้ำหนักพื้น
-  h += `<h2>3. น้ำหนักจากพื้น</h2><table><tr><th>พื้น</th><th>ชนิด</th><th>lx × ly (ม.)</th><th>หนา (ซม.)</th><th>DL</th><th>LL</th><th>w</th><th class="l">การถ่ายน้ำหนักลงคาน (กก./ม.)</th><th>รวมลงคาน (กก.)</th></tr>`;
+  h += `<h2>3. น้ำหนักจากพื้น</h2><table><thead><tr><th>พื้น</th><th>ชนิด</th><th>lx × ly (ม.)</th><th>หนา (ซม.)</th><th>DL</th><th>LL</th><th>w</th><th class="l">การถ่ายน้ำหนักลงคาน (กก./ม.)</th><th>รวมลงคาน (กก.)</th></tr></thead>`;
   r.slabs.forEach(s => {
     const ed = s.edges.map(e => `${e.o === 'H' ? 'y' : 'x'}=${n(e.c, 2)}: ${n(e.q)}`).join(', ');
     h += `<tr>${td(esc(s.slab.name), 'l')}${td(s.slab.type === 'precast' ? `สำเร็จรูป (${s.slab.dir})` : 'หล่อในที่', 'l')}${td(`${n(s.lx, 2)} × ${n(s.ly, 2)}`)}${td(s.customDL ? '-' : n(s.t * 100, 1))}${td(n(s.DL) + (s.customDL ? '*' : ''))}${td(n(s.LL))}${td(n(s.w))}${td(esc(s.kind) + '<br>' + ed, 'l small')}${td(n(s.assigned))}</tr>`;
   });
   h += `</table><p class="small">DL, LL, w หน่วย กก./ตร.ม. ; * = DL กำหนดเอง</p>`;
   // 4. น้ำหนักบนคาน
-  h += `<h2>4. น้ำหนักแผ่บนคาน (ไม่รวมพื้น)</h2><table><tr><th>คาน</th><th>กลุ่ม</th><th>b×h (ม.)</th><th>ยาว (ม.)</th><th>ตัวคาน</th><th>ผนัง</th><th>เพิ่ม</th><th>รวม (กก./ม.)</th></tr>`;
+  h += `<h2>4. น้ำหนักแผ่บนคาน (ไม่รวมพื้น)</h2><table><thead><tr><th>คาน</th><th>กลุ่ม</th><th>b×h (ม.)</th><th>ยาว (ม.)</th><th>ตัวคาน</th><th>ผนัง</th><th>เพิ่ม</th><th>รวม (กก./ม.)</th></tr></thead>`;
   r.beams.forEach(b => { h += `<tr>${td(esc(b.id), 'l')}${td(esc(b.group))}${td(`${n(b.bw, 2)}×${n(b.bh, 2)}`)}${td(n(b.s1 - b.s0, 2))}${td(n(b.wBeam))}${td(n(b.wWall))}${td(n(b.wExtra))}${td('<b>' + n(b.wSelf) + '</b>')}</tr>`; });
   h += '</table>';
   const colP = r.stack.filter(c => c.P);
@@ -1204,7 +1205,7 @@ function openReport() {
   h += '</table>';
   // 7. แรงเสา
   const showAb = li < nLv - 1;
-  h += `<h2>7. แรงในเสา${nLv > 1 ? ' ' + esc(lvLabel(LVc.name)) : ''}</h2>${p2.svg}<table><tr><th>เสา</th><th>x, y (ม.)</th><th>ขนาด (ซม.)</th><th class="l">จากคานชั้นนี้ (กก.)</th><th>รวมจากคาน</th>${showAb ? '<th>จากชั้นบน</th>' : ''}<th>น้ำหนักเสา</th>${colP.length ? '<th>ใส่เอง</th>' : ''}<th>N (กก.)</th><th>ตัน</th></tr>`;
+  h += `<h2>7. แรงในเสา${nLv > 1 ? ' ' + esc(lvLabel(LVc.name)) : ''}</h2>${p2.svg}<table><thead><tr><th>เสา</th><th>x, y (ม.)</th><th>ขนาด (ซม.)</th><th class="l">จากคานชั้นนี้ (กก.)</th><th>รวมจากคาน</th>${showAb ? '<th>จากชั้นบน</th>' : ''}<th>น้ำหนักเสา</th>${colP.length ? '<th>ใส่เอง</th>' : ''}<th>N (กก.)</th><th>ตัน</th></tr></thead>`;
   let tA = 0, tW = 0, tN = 0;
   r.stack.forEach(c => { const cr = r.columns.find(q => q.col === c.col); tA += c.above; tW += c.sw; tN += c.N;
     h += `<tr>${td(esc(c.col.id), 'l')}${td(`${n(c.col.x, 2)}, ${n(c.col.y, 2)}`)}${td(`${cm(c.col.cx ?? DEF_COL)}×${cm(c.col.cy ?? DEF_COL)}`)}${td(cr.parts.map(pt => `${lineRef(pt.line)}: ${n(pt.R)}`).join(' ; '), 'l small')}${td(n(c.R), c.R < 0 ? 'neg' : '')}${showAb ? td(c.above ? n(c.above) + (c.aboveFrom.length ? `<br><span class="small">(${c.aboveFrom.map(a => esc(a.col.id)).join(', ')})</span>` : '') : '-') : ''}${td(c.sw ? n(c.sw) : '-')}${colP.length ? td(c.P ? n(c.P) : '-') : ''}${td('<b>' + n(c.N) + '</b>')}${td(n(c.N / 1000, 2))}</tr>`; });
@@ -1222,8 +1223,8 @@ function openReport() {
   // สรุปแรงในเสาทุกชั้น -> ฐานราก
   {
     const B = S.bres, LVs = S.bld.levels, top = LVs.length - 1, ord = LVs.map((_, i) => top - i);
-    h += `<section class="pg">${docHead('สรุปแรงในเสาทุกชั้น และแรงลงฐานราก')}<h2>สรุปแรงในเสา N (กก.) ไล่จากชั้นบนลงฐานราก</h2>
-      <table><tr><th>เสา</th><th>x, y (ม.)</th>${ord.map(i => `<th>${esc(LVs[i].name)}${LVs[i].height ? `<br><span class="small">สูง ${n(LVs[i].height, 2)} ม.</span>` : ''}</th>`).join('')}<th>ลงฐานราก (กก.)</th><th>ตัน</th></tr>`;
+    h += `${page('สรุปแรงในเสาทุกชั้น และแรงลงฐานราก')}<section><h2>สรุปแรงในเสา N (กก.) ไล่จากชั้นบนลงฐานราก</h2>
+      <table><thead><tr><th>เสา</th><th>x, y (ม.)</th>${ord.map(i => `<th>${esc(LVs[i].name)}${LVs[i].height ? `<br><span class="small">สูง ${n(LVs[i].height, 2)} ม.</span>` : ''}</th>`).join('')}<th>ลงฐานราก (กก.)</th><th>ตัน</th></tr></thead>`;
     B.rows.forEach(w => { h += `<tr>${td('<b>' + esc(w.id) + '</b>', 'l')}${td(`${n(w.x, 2)}, ${n(w.y, 2)}`)}${ord.map(i => { const st = w.at[i]; if (st) return td(n(st.N) + (st.col.id !== w.id ? ` <span class="small">(${esc(st.col.id)})</span>` : ''));
         const onBeam = w.at.slice(i + 1).some(Boolean) && B.levels[i].ext.some(e => E.near(e.x, w.x) && E.near(e.y, w.y)); return td(onBeam ? '<span class="small">ลงคาน</span>' : '-'); }).join('')}${td(w.base != null ? '<b>' + n(w.base) + '</b>' : '-')}${td(w.base != null ? n(w.base / 1000, 2) : '-')}</tr>`; });
     h += `<tr><td class="l" colspan="${2 + LVs.length}"><b>รวมแรงลงฐานราก</b></td>${td('<b>' + n(B.footing) + '</b>')}${td('<b>' + n(B.footing / 1000, 2) + '</b>')}</tr></table>
@@ -1235,16 +1236,16 @@ function openReport() {
     h1{font-size:18px;margin:0 0 6px}h2{font-size:15px;margin:16px 0 6px;border-bottom:1.5px solid #333;padding-bottom:2px}h3{font-size:13px;margin:10px 0 4px}
     table{border-collapse:collapse;width:100%;margin:4px 0}th,td{border:1px solid #999;padding:2px 5px;text-align:right;vertical-align:top}th{background:#eee;text-align:center}
     td.l,th.l{text-align:left}.small{font-size:11px}td.small{font-size:10.5px}.neg{color:#c00}.okt{color:#070}.warn{color:#a50}
-    .kv th{width:17%;text-align:left}.kv td{text-align:left}.plan{border:1px solid #bbb;display:block;margin:4px 0}.dg{border:1px solid #ccc;width:100%}
+    .wrap>thead{display:table-header-group;break-inside:avoid}.wrap>thead>tr>td{padding-bottom:4px}.wrap>thead h1{font-size:16px;margin:0 0 4px}.kv{table-layout:fixed}.kv td{overflow-wrap:anywhere}.kv th{width:15%;text-align:left}.kv td{text-align:left}.plan{border:1px solid #bbb;display:block;margin:4px 0}.dg{border:1px solid #ccc;width:100%}
     .cols{display:grid;grid-template-columns:minmax(0,60fr) minmax(0,40fr);gap:8px}.cols table{width:100%}.ln{break-inside:avoid;page-break-inside:avoid;border-top:1px dashed #bbb;margin-top:8px}
     .pg{break-before:page;page-break-before:always}.lg{white-space:nowrap;margin-right:6px}.lg i{display:inline-block;width:16px;height:7px;border:1.5px solid;margin-right:3px;vertical-align:middle}
     .cover{text-align:center;padding-top:22mm}.cover .ct{font-size:30px;font-weight:700;margin-bottom:14px}.cover .cp{font-size:22px;color:#0b4f9c;border-bottom:2px solid #0b4f9c;display:inline-block;padding:0 24px 4px;margin-bottom:22px}
     .cover h3,.cover ol,.cover .units{text-align:left;margin-left:8%}.cover ol{font-size:11.5px;margin-right:4%;padding-left:22px}.ckv{width:78%;margin:0 auto 10px}.ckv th,.ckv td{border:0;border-bottom:1px solid #999;text-align:left;padding:4px 6px}.ckv th{background:none;width:32%;text-align:right;border:0}
     .units{width:auto}.units td{border:0;text-align:left;padding:1px 8px}.cnote{margin-top:18px}
     .ctr{text-align:center}.crit h3{margin-left:8px}.crt{width:auto;min-width:80%}.crt td{border:0;padding:1px 8px}
-    tr{break-inside:avoid}
+    tr,thead{break-inside:avoid}h2,h3{break-after:avoid}
     .bar{position:sticky;top:0;background:#fff;border-bottom:1px solid #ccc;padding:6px 0;margin-bottom:8px}.bar button{font:inherit;padding:4px 12px}
-    table.wrap{border:0;margin:0}.wrap>tbody>tr>td,.wrap>tfoot>tr>td{border:0;padding:0;text-align:left;vertical-align:top}.wrap>tbody>tr{break-inside:auto}
+    table.wrap{border:0;margin:0}.wrap>thead>tr>td,.wrap>tbody>tr>td,.wrap>tfoot>tr>td{border:0;padding:0;text-align:left;vertical-align:top}.wrap>tbody>tr{break-inside:auto}
     .sigfoot{display:none}.fsp{height:0}
     @media print{.bar{display:none}body{padding:0 3px 0 1px;max-width:none}
       .fsp{height:25mm}.sigfoot{display:flex;position:fixed;left:1px;right:3px;bottom:0;height:22mm;border-top:1px solid #666;padding-top:2mm;font-size:10.5px;justify-content:space-between;align-items:flex-start;background:#fff}
@@ -1253,8 +1254,8 @@ function openReport() {
   // ที่ลงลายมือชื่อวิศวกรผู้ออกแบบทุกหน้า (พิมพ์): แถบ fixed ซ้ำทุกหน้า + tfoot ว่างกันเนื้อหาไม่ให้ทับ
   const sigFoot = `<div class="sigfoot"><div class="sl">${esc(M.name)}${M.location ? ' · ' + esc(M.location) : ''}</div><div class="sr">ลงชื่อ ...................................................... วิศวกรผู้ออกแบบ<br>(${M.engineer ? esc(M.engineer) : '......................................................'})${M.license ? '<br>' + esc(M.license) : ''}</div></div>`;
   win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>รายการคำนวณ - ${esc(m.meta.name)}</title><style>${css}</style></head><body>
-    <div class="bar"><button onclick="print()">พิมพ์ / บันทึก PDF</button> <span class="small">เลือกเครื่องพิมพ์ “Save as PDF / บันทึกเป็น PDF” เพื่อได้ไฟล์ PDF ; กระดาษ A4 ; ช่องลงชื่อวิศวกรผู้ออกแบบจะอยู่ท้ายทุกหน้าเมื่อพิมพ์</span></div>
-    <table class="wrap"><tbody><tr><td>${h}</td></tr></tbody><tfoot><tr><td><div class="fsp"></div></td></tr></tfoot></table>${sigFoot}</body></html>`);
+    <div class="bar"><button onclick="print()">พิมพ์ / บันทึก PDF</button> <span class="small">เลือกเครื่องพิมพ์ “Save as PDF / บันทึกเป็น PDF” เพื่อได้ไฟล์ PDF ; กระดาษ A4 ; เมื่อพิมพ์ ตารางข้อมูลโครงการจะอยู่หัวทุกหน้า (ยกเว้นหน้าปก) และช่องลงชื่อวิศวกรผู้ออกแบบอยู่ท้ายทุกหน้า</span></div>
+    <table class="wrap"><tbody><tr><td>${h}${wrapEnd}${sigFoot}</body></html>`);
   win.document.close();
 }
 
