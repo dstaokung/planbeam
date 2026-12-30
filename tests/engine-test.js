@@ -441,6 +441,34 @@ const G = (r, name) => r.groups[name];
   const nm = E.normalizeModel({ beams: [st('A', 0, 0, 1, 0, { sec: 'zzz', fy: -1, Lb: '' }), { id: 'R', x1: 0, y1: 1, x2: 1, y2: 1, mat: 'wood' }] }); ok('เหล็ก: normalize', nm.model.beams[0].sec === 'H200x100' && nm.model.beams[0].fy === undefined && nm.model.beams[0].cont === false && nm.model.beams[1].mat === undefined && nm.notes.length === 2);
 }
 
+// 25e) ขนาดเหล็กโครงหลังคา: น้ำหนักจริงและการตรวจหน้าตัด
+{
+  const G = E.STL, S = G.SEC, bm = (id, x1, y1, x2, y2) => ({ id, group: '-', x1, y1, x2, y2, b: 0.2, h: 0.4, wall: false });
+  const base = o => E.normalizeModel({ loads: { concrete: 0 }, columns: [[0, 0], [8, 0], [0, 6], [8, 6]].map(([x, y], i) => ({ id: 'C' + i, x, y })), beams: [bm('T', 0, 0, 8, 0), bm('D', 0, 6, 8, 6), bm('Lf', 0, 0, 0, 6), bm('Rt', 8, 0, 8, 6)],
+    roofs: [Object.assign({ name: 'RF1', type: 'gable', x1: 0, y1: 0, x2: 8, y2: 6, ridge: 'X', slope: 30, oh: 0, cover: 50, frame: 20, LL: 50, ceil: 10, method: 'frame', ps: 0.1, rs: 1, fw: 'auto' }, o)] }).model;
+  const go = o => { const r = E.analyze(base(o)); return Object.assign(r.roofs[0], { r }); }, c = Math.cos(Math.PI / 6), s = 0.5;
+  // คุณสมบัติแกนรองเทียบตาราง
+  ok('C100x50x20x2.3 แกนรอง (±1%)', Math.abs(S['C100x50x2.3'].Iy / 19 - 1) < 0.01 && Math.abs(S['C100x50x2.3'].Zy / 6.06 - 1) < 0.01); ok('C75x45x15x2.3 และกล่อง 50x50x2.3 น้ำหนักตรงตาราง', Math.abs(S['C75x45x2.3'].w - 3.25) < 0.02 && Math.abs(S['T50x50x2.3'].w - 3.34) < 0.02);
+  eq('Fa: kl/r = 100, Fy 2400', G.allowComp(2400, 100), (() => { const C = Math.sqrt(2 * Math.PI ** 2 * 2040000 / 2400), x = 100 / C; return (1 - x * x / 2) * 2400 / (5 / 3 + 3 * x / 8 - x ** 3 / 8); })(), 1e-9); ok('Fa: ต่อเนื่องที่ Cc', (C => Math.abs(G.allowComp(2400, C - 1e-6) - G.allowComp(2400, C + 1e-6)) < 0.01)(Math.sqrt(2 * Math.PI ** 2 * 2040000 / 2400)));
+  let i = go({}); const kg = Object.entries(i.frame.sum).reduce((n, [k, v]) => n + v.l * E.roofSec(i.roof, k).w, 0);
+  eq('โครง: น้ำหนักเหล็ก = Σ ยาว × กก./ม.', i.steelKg, kg, 1e-6); eq('โครง: w รวมฝ้า', i.w, 50 / c + kg / 48 + 10 + 50, 1e-6); eq('โครง: ลงคานครบ', i.r.totalReact, (50 / c + 60) * 48 + kg, 0.01);
+  // จันทันกลาง แปถี่ = แรงแผ่ : M = wL²/8 (ราบ), แรงดึงขื่อ = wB²/(8·สูง), แอ่น 5wL⁴/384EI ตามแนวลาด
+  const R = i.check.rafter, w = i.w * 1; eq('จันทัน: M = wL²/8', R.M / (w * 9 / 8), 1, 0.01); eq('ขื่อ: T = wB²/8h', i.check.tie.T / (w * 36 / (8 * 3 * Math.tan(Math.PI / 6))), 1, 0.01);
+  eq('จันทัน: แรงอัดที่โคน = V·sinθ + H·cosθ', R.N / (w * 3 * s + i.check.tie.T * c), 1, 0.05); { const l = 3 / c * 100, wn = w * c * c / 100; eq('จันทัน: แอ่น 5wL⁴/384EI', R.def.y / (5 * wn * l ** 4 / (384 * G.ES * R.sec.Ix)), 1, 0.01); }
+  // แป: ดัดสองแกน
+  i = go({ ps: 1 }); { const P = i.check.purlin, d = 3 / 4, q = i.w * d; eq('แป: Mx = w cosθ L²/8', P.M, q * c / 8, 1e-6); eq('แป: My = w sinθ L²/8', P.My, q * s / 8, 1e-6); eq('แป: รวมสองแกน', P.rs, P.fb / P.Fb + P.fby / 1440, 1e-9); }
+  // ดั้ง: เพิงหมาแหงน แนวสูง รับครึ่งหนึ่งของแนวจันทัน
+  i = go({ type: 'shed', ps: 0.1 }); eq('ดั้ง: P = w·B/2', i.check.post.N, i.w * 3, i.w * 0.05); eq('ดั้ง: สูง', i.check.post.L, 6 * Math.tan(Math.PI / 6), 1e-9);
+  // ปั้นหยา: ขื่อโครงหลักรับแรงจากตะเข้สัน และสมดุล
+  i = go({ type: 'hip' }); ok('ปั้นหยา: ตรวจครบทุกชิ้น', ['purlin', 'ridge', 'rafter', 'hip', 'tie'].every(k => i.check[k] && Number.isFinite(i.check[k].ratio))); eq('ปั้นหยา: ลงเสาครบ', i.r.totalReact, i.w * 48, 0.01);
+  // เลือกขนาด: ผ่านทุกชิ้น และเล็กลงหนึ่งขนาดต้องไม่ผ่าน
+  ['gable', 'hip'].forEach(type => { const m = base({ type, oh: 0.6, ps: 0.33 }), rf = m.roofs[0], p = E.roofPick(rf, m); rf.secs = p.secs; const f = E.analyze(m).roofs[0]; ok(`${type}: ขนาดที่เลือกผ่านทุกชิ้น`, p.ok && Object.values(f.check).every(q => q.ok));
+    ok(`${type}: เบากว่านี้ไม่ผ่าน`, Object.keys(f.check).every(k => { const a = S[p.secs[k]], l = Object.values(S).filter(q => G.famOf(q) === G.famOf(a) && q.w < a.w - 1e-9); return l.every(q => { rf.secs = Object.assign({}, p.secs, { [k]: q.key }); return !E.analyze(m).roofs[0].check[k].ok; }); })); });
+  i = go({ secs: { rafter: 'C75x45x2.3' }, rs: 2 }); ok('ไม่ผ่าน: เตือนชื่อชิ้น', i.r.warnings.some(q => q.includes('ไม่ผ่าน') && q.includes('จันทัน'))); 
+  i = go({ fw: undefined }); eq('ไฟล์เดิม: ใช้ค่าที่กรอก', i.w, 70 / c + 50, 1e-9); ok('ไฟล์เดิม: ไม่ตรวจหน้าตัด', !i.check);
+  ok('อ่านไฟล์: ขนาดเหล็กไม่รู้จัก', E.normalizeModel({ beams: [], roofs: [{ x1: 0, y1: 0, x2: 4, y2: 4, secs: { rafter: 'zz' } }] }).notes.length === 1);
+}
+
 // 25d) ตัวอย่างทุกไฟล์: โหลดสะอาด สมดุล และตัวอย่างหลังคามีโครงเหล็ก
 {
   const go = n => { const x = E.normalizeBuilding(JSON.parse(JSON.stringify(require(`../examples/${n}.json`)))); return { notes: x.notes, r: E.analyzeBuilding(x.building) }; };
@@ -465,7 +493,8 @@ const G = (r, name) => r.groups[name];
     const own = V.build(B2, { roof: false }); ok('3D: ปิดผืนหลังคา ยังเห็นโครง', own.tris.some(t => t.item && t.item.t === 'roof')); }
   { const q = E.normalizeBuilding(JSON.parse(JSON.stringify(require('../examples/roof-house.json')))).building; ['H200x100', 'C150x50x3.2', '2C150x50x3.2', 'T100x100x3.2'].forEach((sec, i) => Object.assign(q.levels[1].beams[i], { mat: 'steel', sec })); ok('3D: คานเหล็กพิกัดครบ', V.build(q).tris.every(t => t.p.every(p => p.every(Number.isFinite)))); }
   const e = V.build(E.defaultBuilding()); ok('3D: แบบว่างไม่ล้ม', e.min.every(Number.isFinite));
-  const h = E.analyzeBuilding(E.normalizeBuilding(JSON.parse(JSON.stringify(require('../examples/roof-house.json')))).building), q = 70 / Math.cos(Math.PI / 6) + 50;
+  const hj = JSON.parse(JSON.stringify(require('../examples/roof-house.json'))); hj.levels[1].roofs[0].fw = 'manual';
+  const h = E.analyzeBuilding(E.normalizeBuilding(hj).building), q = 70 / Math.cos(Math.PI / 6) + 50;
   eq('ตัวอย่างหลังคาจั่ว: รวมลงคาน', h.levels[1].roofs[0].assigned, q * 9.2 * 7.2, 1e-6); ok('ตัวอย่างหลังคาจั่ว: สมดุล ไม่มีคำเตือน', !h.warnings.length && h.levels.every(r => !r.warnings.length) && Math.abs(h.footing - h.total) < 1e-6);
 }
 
