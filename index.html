@@ -15,17 +15,20 @@
       <button data-tool="beam" title="วาดคาน: คลิกจุดเริ่ม แล้วคลิกจุดจบ (B)">+ คาน</button>
       <button data-tool="column" title="วางเสา: คลิกตำแหน่ง (C)">+ เสา</button>
       <button data-tool="slab" title="วาดพื้น: คลิกมุมตรงข้ามสองมุม (S)">+ พื้น</button>
+      <button data-tool="roof" title="วาดหลังคา: คลิกมุมตรงข้ามสองมุมบนแนวคานที่รับ (R)">+ หลังคา</button>
     </div>
     <div class="grp">
       <button id="btnUndo" title="Ctrl+Z">ย้อนกลับ</button>
       <button id="btnRedo" title="Ctrl+Y หรือ Ctrl+Shift+Z">ทำซ้ำ</button>
       <button id="btnDel" title="Delete">ลบที่เลือก</button>
       <button id="btnFit">พอดีจอ</button>
+      <button id="btn3d" title="สลับผัง 2 มิติ / ภาพ 3 มิติ ทั้งอาคาร (3)">3 มิติ</button>
     </div>
     <div class="grp">
       <select id="selExample" title="โหลดโครงการตัวอย่าง (ย้อนกลับได้ด้วย Ctrl+Z)">
         <option value="">โหลดตัวอย่าง…</option>
         <option value="two-storey-house">บ้าน 2 ชั้น (ชั้นล่าง + ชั้นบน + หลังคา)</option>
+        <option value="roof-house">บ้านชั้นเดียว หลังคาจั่ว (คิดน้ำหนักหลังคา)</option>
         <option value="ground-floor">A-02 เฉพาะชั้นล่าง</option>
       </select>
       <button id="btnNew">ใหม่</button>
@@ -53,6 +56,15 @@
 <main>
   <section id="plan"><div id="levels"></div><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
     <div id="hint"></div><div id="coord"></div><div id="legend" hidden></div><div id="hintM" hidden></div><div id="slabWarn" hidden></div>
+    <div id="v3" hidden><canvas id="v3c"></canvas><canvas id="v3t"></canvas>
+      <div id="v3bar">
+        <span><button data-view="iso" title="มุมเฉียง">เฉียง</button><button data-view="front" title="มองจากด้านล่างของผัง">หน้า</button><button data-view="side" title="มองจากด้านขวาของผัง">ข้าง</button><button data-view="top">บน</button></span>
+        <span><label><input type="checkbox" id="v3roof" checked> หลังคา</label><label><input type="checkbox" id="v3clear"> หลังคาโปร่ง</label><label title="แสดงเมื่อหลังคาใช้โหมดโครงหลังคาเหล็ก"><input type="checkbox" id="v3frame" checked> โครงหลังคา</label><label><input type="checkbox" id="v3slab" checked> พื้น</label><label><input type="checkbox" id="v3wall"> ผนัง</label><label><input type="checkbox" id="v3text" checked> ชื่อ</label></span>
+        <span><label><input type="checkbox" id="v3only"> เฉพาะชั้นนี้</label><label>แยกชั้น <input type="range" id="v3gap" min="0" max="4" step="0.25" value="0"></label></span>
+        <span><button id="v3png" title="บันทึกภาพที่เห็นเป็นไฟล์ PNG">บันทึกภาพ</button><button id="v3close" title="กลับไปผัง 2 มิติ (Esc)">กลับไปผัง</button></span>
+      </div>
+      <div id="v3hint">ลาก = หมุน · Shift+ลาก หรือลากปุ่มขวา = เลื่อน · ลูกกลิ้ง = ซูม · คลิกชิ้นงาน = เลือกและแก้ค่าด้านขวา</div>
+    </div>
   </section>
   <aside>
     <nav id="tabs">
@@ -75,7 +87,9 @@
   </div>
 </div>
 <script src="js/version.js"></script>
+<script src="js/steel.js"></script>
 <script src="js/engine.js"></script>
+<script src="js/view3d.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

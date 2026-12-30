@@ -2,6 +2,6 @@
  * รูปแบบ MAJOR.MINOR.PATCH : MAJOR = เปลี่ยนใหญ่/ไฟล์เก่าเปิดไม่ได้, MINOR = เพิ่มความสามารถ, PATCH = แก้บั๊ก/ปรับเล็กน้อย
  */
 (function (root) {
-  const v = { version: '2.4.0', date: '2026-12-29' };
+  const v = { version: '2.7.0', date: '2026-12-30' };
   if (typeof module !== 'undefined' && module.exports) module.exports = v; else root.PLANBEAM_VERSION = v;
 })(typeof window !== 'undefined' ? window : globalThis);
