@@ -1,13 +1,12 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;font:14px/1.45 Tahoma,"Noto Sans Thai","Sarabun",sans-serif;color:#1d2733;background:#f3f5f8}
-header{background:#fff;border-bottom:1px solid #d5dbe3;padding:6px 12px}
-h1{font-size:17px;margin:0 0 6px}h1 small{font-weight:400;color:#68788a;font-size:12px;margin-left:8px}
+header{background:#fff;border-bottom:1px solid #d5dbe3;padding:6px 12px;display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap}
+h1{font-size:17px;margin:0;white-space:nowrap}
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .grp{display:flex;gap:4px;align-items:center;padding-right:8px;border-right:1px solid #e3e8ee}
 .grp:last-child{border:0}
 button{font:inherit;padding:4px 10px;border:1px solid #b9c3cf;background:#fff;border-radius:5px;cursor:pointer}
 button:hover{background:#eef3f9}button.on{background:#1f6feb;color:#fff;border-color:#1f6feb}
-.opts label{margin-right:8px;font-size:13px;white-space:nowrap}
 body{display:flex;flex-direction:column}header{flex:none}
 main{display:flex;flex:1;min-height:0}
 #plan{flex:1;position:relative;min-width:0;background:#fff;display:flex;flex-direction:column}
@@ -32,7 +31,8 @@ input[type=number],input[type=text],select{width:100%;font:inherit;padding:3px 6
 .note{color:#68788a;font-size:12px}
 .warn{background:#fff3cd;border:1px solid #f0d78a;padding:6px 8px;border-radius:5px;margin:4px 0;font-size:12.5px}
 .warn.lost,#slabWarn.lost{background:#ffe1e1;border-color:#e08a8a;color:#a00000}
-#slabWarn{position:absolute;bottom:44px;left:10px;max-width:70%;background:#fff3cd;border:1px solid #f0d78a;border-radius:5px;padding:5px 9px;font-size:13px;font-weight:600;pointer-events:none}
+#slabWarn{position:absolute;bottom:44px;left:10px;max-width:70%;background:#fff3cd;border:1px solid #f0d78a;border-radius:5px;padding:5px 9px;font-size:13px;font-weight:600;text-align:left}
+#slabWarn:hover{text-decoration:underline}
 #slabWarn[hidden]{display:none}
 .lds td{padding:2px}.lds input{padding:2px 3px;min-width:46px}.lds button{padding:1px 6px}
 .ok{background:#e4f6e8;border:1px solid #9bd3a8;padding:6px 8px;border-radius:5px;margin:4px 0;font-size:12.5px}
@@ -49,7 +49,6 @@ svg text{font-family:Tahoma,"Noto Sans Thai",sans-serif}
 #legend{position:absolute;right:10px;top:40px;background:rgba(255,255,255,.93);border:1px solid #d5dbe3;border-radius:5px;padding:4px 8px;font-size:12px;max-height:60%;overflow:auto}
 #legend div{display:flex;align-items:center;gap:6px;white-space:nowrap}
 #legend span{display:inline-block;width:22px;height:8px;border:1.5px solid}
-.opts select,.toolbar #selExample{width:auto;padding:1px 4px}
 #hintM{position:absolute;left:10px;top:40px;pointer-events:none;background:rgba(255,248,220,.95);border:1px solid #f0d78a;padding:2px 8px;border-radius:5px;font-size:12px;color:#6b5d2f}
 .lbl{font-size:13px;color:#445;margin-right:2px}
 button.tg{padding:4px 8px;min-width:34px}
@@ -91,3 +90,25 @@ button:disabled{opacity:.45;cursor:default;background:#fff}
 #v3hint{position:absolute;left:10px;bottom:8px;font-size:12px;color:#445;background:rgba(255,255,255,.92);border:1px solid #d5dbe3;border-radius:5px;padding:3px 8px;pointer-events:none}
 #slabWarn{z-index:6}
 .ptl{max-height:190px;overflow:auto}
+
+/* เมนูแบบเปิดลง */
+.menu{position:relative}
+.menu>summary{list-style:none;cursor:pointer;padding:4px 10px;border:1px solid #b9c3cf;border-radius:5px;background:#fff;white-space:nowrap;user-select:none}
+.menu>summary::-webkit-details-marker{display:none}.menu>summary::after{content:" ▾";color:#68788a}
+.menu>summary:hover,.menu[open]>summary{background:#eef3f9}
+.menu>div{position:absolute;left:0;top:calc(100% + 4px);z-index:40;min-width:230px;background:#fff;border:1px solid #b9c3cf;border-radius:7px;box-shadow:0 6px 20px rgba(20,30,45,.2);padding:6px;display:flex;flex-direction:column;gap:3px}
+#menuFile button{border-color:transparent;text-align:left}#menuFile button small{color:#68788a;float:right;line-height:1.8}
+.menu hr{width:100%;border:0;border-top:1px solid #e3e8ee;margin:3px 0}
+.menu label{font-size:13px;white-space:nowrap;padding:2px 4px}.menu label select{width:auto}
+#show{display:flex;gap:4px}#show button{white-space:nowrap}
+/* คำเตือนที่คลิกได้ */
+button.warn{display:block;width:100%;text-align:left}button.warn:hover{background:#ffeeb5}button.warn u{color:#1f6feb;white-space:nowrap}
+#wBadge{background:#d9480f;color:#fff;border-radius:9px;font-size:11px;font-weight:700;padding:0 6px;margin-left:5px}
+.cpbox{border-top:1px solid #d9dfe7;margin-top:12px;padding-top:4px}
+details.chk2{border:1px solid #d9dfe7;border-radius:5px;background:#fff;padding:4px 8px;margin:6px 0}details.chk2>summary{cursor:pointer}
+/* หน้าเริ่มต้น */
+#start{position:absolute;inset:34px 0 0;z-index:8;background:rgba(243,245,248,.94);overflow:auto;padding:24px 16px}
+#start[hidden]{display:none}
+#start .card{background:#fff;border:1px solid #d5dbe3;border-radius:8px;max-width:620px;margin:0 auto 12px;padding:14px 18px}
+#start h2{margin:0 0 8px;font-size:17px}#start .f{grid-template-columns:190px 1fr}#start svg{display:block;margin:8px auto;max-width:100%}
+#start .go{background:#1f6feb;color:#fff;border-color:#1f6feb;padding:7px 18px;font-weight:600}

@@ -8,8 +8,23 @@
 </head>
 <body>
 <header>
-  <h1>PlanBeam <span id="appVer" class="ver"></span> <small>ผังคาน–พื้น–เสา · คำนวณแรงในคานและเสา (WSD, คานต่อเนื่องทีละแนว)</small></h1>
+  <h1 title="ผังคาน–พื้น–เสา · คำนวณแรงในคานและเสา (WSD, คานต่อเนื่องทีละแนว)">PlanBeam <span id="appVer" class="ver"></span></h1>
   <div class="toolbar">
+    <details class="menu" id="menuFile"><summary>ไฟล์</summary><div>
+      <button id="btnNew">ใหม่…</button>
+      <button id="btnLoad">เปิด .json</button>
+      <button id="btnSave" title="Ctrl+S">บันทึก .json <small>Ctrl+S</small></button>
+      <button id="btnCsv">ส่งออก Excel (.csv)</button>
+      <hr>
+      <select id="selExample" title="โหลดโครงการตัวอย่าง (ย้อนกลับได้ด้วย Ctrl+Z)">
+        <option value="">โหลดตัวอย่าง…</option>
+        <option value="two-storey-house">บ้าน 2 ชั้น (ชั้นล่าง + ชั้นบน + หลังคา)</option>
+        <option value="roof-house">บ้านชั้นเดียว หลังคาจั่ว โครงหลังคาเหล็ก</option>
+        <option value="steel-roof-house">บ้านชั้นเดียว หลังคาปั้นหยา โครงเหล็ก + คานเหล็ก</option>
+        <option value="ground-floor">A-02 เฉพาะชั้นล่าง</option>
+      </select>
+      <input type="file" id="fileIn" accept=".json,application/json" hidden>
+    </div></details>
     <div class="grp" id="tools">
       <button data-tool="select" class="on" title="เลือก/ย้ายมุมมอง (V)">เลือก</button>
       <button data-tool="beam" title="วาดคาน: คลิกจุดเริ่ม แล้วคลิกจุดจบ (B)">+ คาน</button>
@@ -20,43 +35,35 @@
     <div class="grp">
       <button id="btnUndo" title="Ctrl+Z">ย้อนกลับ</button>
       <button id="btnRedo" title="Ctrl+Y หรือ Ctrl+Shift+Z">ทำซ้ำ</button>
-      <button id="btnDel" title="Delete">ลบที่เลือก</button>
-      <button id="btnFit">พอดีจอ</button>
+      <button id="btnDel" title="Delete">ลบ</button>
+    </div>
+    <div class="grp">
+      <details class="menu" id="menuShow"><summary title="เลือกค่าที่แสดงบนผัง สีคาน และ snap">แสดงค่า</summary><div>
+        <div id="show">
+          <button data-show="R" class="tg" title="แรงปฏิกิริยาที่เสา (กก.)">แรงเสา</button>
+          <button data-show="Mp" class="tg" title="โมเมนต์บวกสูงสุดในคาน (กก.·ม.)">M+</button>
+          <button data-show="Mn" class="tg" title="โมเมนต์ลบสูงสุดในคาน (กก.·ม.)">M−</button>
+          <button data-show="V" class="tg" title="แรงเฉือนสูงสุดในคาน (กก.)">V</button>
+          <button data-show="w" class="tg" title="น้ำหนักแผ่สูงสุดบนคาน (กก./ม.)">w</button>
+        </div>
+        <button id="showNone" title="ปิดทุกค่า ให้ผังเหลือแค่ชื่อ">ซ่อนทั้งหมด</button>
+        <hr>
+        <label>สีคาน <select id="optColorBy"><option value="group">ตามกลุ่ม</option><option value="size">ตามขนาด</option></select></label>
+        <label><input type="checkbox" id="optSnap" checked> snap เข้ากริด/ปลายคาน/เสา</label>
+      </div></details>
+      <button id="btnFit" title="ย่อ/ขยายให้เห็นทั้งแบบ">พอดีจอ</button>
       <button id="btn3d" title="สลับผัง 2 มิติ / ภาพ 3 มิติ ทั้งอาคาร (3)">3 มิติ</button>
     </div>
     <div class="grp">
-      <select id="selExample" title="โหลดโครงการตัวอย่าง (ย้อนกลับได้ด้วย Ctrl+Z)">
-        <option value="">โหลดตัวอย่าง…</option>
-        <option value="two-storey-house">บ้าน 2 ชั้น (ชั้นล่าง + ชั้นบน + หลังคา)</option>
-        <option value="roof-house">บ้านชั้นเดียว หลังคาจั่ว โครงหลังคาเหล็ก</option>
-        <option value="steel-roof-house">บ้านชั้นเดียว หลังคาปั้นหยา โครงเหล็ก + คานเหล็ก</option>
-        <option value="ground-floor">A-02 เฉพาะชั้นล่าง</option>
-      </select>
-      <button id="btnNew">ใหม่</button>
-      <button id="btnSave">บันทึก .json</button>
-      <button id="btnLoad">เปิด .json</button>
-      <button id="btnCsv">ส่งออก Excel (.csv)</button>
       <button id="btnProject" title="ข้อมูลโครงการ วิศวกร วันที่ วัสดุ มาตรฐานอ้างอิง Loading Condition สำหรับรายการคำนวณ">ข้อมูลโครงการ</button>
       <button id="btnReport" title="เปิดรายการคำนวณในแท็บใหม่ สำหรับพิมพ์หรือบันทึก PDF">รายการคำนวณ</button>
-      <input type="file" id="fileIn" accept=".json,application/json" hidden>
-    </div>
-    <div class="grp" id="show"><span class="lbl">แสดงค่า</span>
-      <button data-show="R" class="tg" title="แรงปฏิกิริยาที่เสา (กก.)">แรงเสา</button>
-      <button data-show="Mp" class="tg" title="โมเมนต์บวกสูงสุดในคาน (กก.·ม.)">M+</button>
-      <button data-show="Mn" class="tg" title="โมเมนต์ลบสูงสุดในคาน (กก.·ม.)">M−</button>
-      <button data-show="V" class="tg" title="แรงเฉือนสูงสุดในคาน (กก.)">V</button>
-      <button data-show="w" class="tg" title="น้ำหนักแผ่สูงสุดบนคาน (กก./ม.)">w</button>
-      <button id="showNone" title="ปิดทุกค่า ให้ผังเหลือแค่ชื่อ">ซ่อนทั้งหมด</button>
-    </div>
-    <div class="grp opts">
-      <label><input type="checkbox" id="optSnap" checked> snap</label>
-      <label>สีคาน <select id="optColorBy"><option value="group">ตามกลุ่ม</option><option value="size">ตามขนาด</option></select></label>
     </div>
   </div>
 </header>
 <main>
   <section id="plan"><div id="levels"></div><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
-    <div id="hint"></div><div id="coord"></div><div id="legend" hidden></div><div id="hintM" hidden></div><div id="slabWarn" hidden></div>
+    <div id="hint"></div><div id="coord"></div><div id="legend" hidden></div><div id="hintM" hidden></div><button id="slabWarn" hidden title="คลิกเพื่อดูจุดที่ขาดคานในผัง"></button>
+    <div id="start" hidden></div>
     <div id="v3" hidden><canvas id="v3c"></canvas><canvas id="v3t"></canvas>
       <div id="v3bar">
         <span><button data-view="iso" title="มุมเฉียง">เฉียง</button><button data-view="front" title="มองจากด้านล่างของผัง">หน้า</button><button data-view="side" title="มองจากด้านขวาของผัง">ข้าง</button><button data-view="top">บน</button></span>
@@ -71,7 +78,7 @@
     <nav id="tabs">
       <button data-tab="general" class="on">ข้อมูลทั่วไป</button>
       <button data-tab="props">รายการที่เลือก</button>
-      <button data-tab="results">ผลลัพธ์</button>
+      <button data-tab="results">ผลลัพธ์<span id="wBadge" hidden></span></button>
       <button data-tab="help">วิธีใช้</button>
     </nav>
     <div id="tab-general" class="tabc"></div>
