@@ -1,0 +1,182 @@
+/* PlanBeam 3 มิติ: สร้างรูปจากข้อมูลอาคารชุดเดียวกับที่คำนวณ แล้ววาดด้วย WebGL (ไม่ใช้ไลบรารีภายนอก)
+ * พิกัดโลก [x, ความสูง, y] (ม.) ; ความสูง 0 = ใต้เสาชั้นล่างสุด (หัวฐานราก) */
+(function (root) {
+'use strict';
+const E = typeof module !== 'undefined' && module.exports ? require('./engine.js') : root.BeamEngine;
+const DEF = { b: 0.2, h: 0.4, col: 0.2, H: 3, H0: 1 };   // ความสูงชั้นที่ไม่ได้กรอก: ใช้เฉพาะการแสดงผล
+const COL = { col: [0.55, 0.58, 0.62], precast: [0.93, 0.86, 0.68], cast: [0.74, 0.85, 0.93], roof: [0.72, 0.33, 0.25], gable: [0.93, 0.90, 0.84], wall: [0.90, 0.87, 0.80], sel: [1, 0.80, 0.10], beam: [0.45, 0.6, 0.8] };
+const hex = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255].map(v => v / 255); };
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+
+// ระดับหลังคานของแต่ละชั้น (เสาชั้น i อยู่ใต้คานชั้น i)
+function levelZ(bld, gap = 0) { let z = 0; return bld.levels.map((l, i) => { const H = +l.height > 0 ? +l.height : i ? DEF.H : DEF.H0, bot = z + (i ? gap : 0); z = bot + H; return { bot, top: z }; }); }
+
+/* opt: { only: ดัชนีชั้น|null, gap, slab, roof, wall, clear, beamColor(b)->hex, isSel(lv,t,i) } -> { tris, lines, labels, min, max } */
+function build(bld, opt = {}) {
+  const o = Object.assign({ only: null, gap: 0, slab: true, roof: true, wall: false, clear: false }, opt), Z = levelZ(bld, o.gap);
+  const tris = [], lines = [], labels = [], min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  const grow = p => { for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], p[k]); max[k] = Math.max(max[k], p[k]); } };
+  const poly = (pts, c, item, a = 1, up) => {
+    let n = unit(cross(sub(pts[1], pts[0]), sub(pts[2], pts[0]))); if (up && dot(n, up) < 0) n = n.map(v => -v);
+    pts.forEach(grow); for (let k = 1; k < pts.length - 1; k++) tris.push({ p: [pts[0], pts[k], pts[k + 1]], n, c, a, item });
+  };
+  const edge = pts => pts.forEach((p, k) => lines.push([p, pts[(k + 1) % pts.length]]));
+  const box = (x0, x1, h0, h1, y0, y1, c, item, a = 1) => {
+    if (!(x1 > x0 && h1 > h0 && y1 > y0)) return;
+    const q = [[x0, h0, y0], [x1, h0, y0], [x1, h0, y1], [x0, h0, y1], [x0, h1, y0], [x1, h1, y0], [x1, h1, y1], [x0, h1, y1]];
+    [[0, 1, 2, 3, [0, -1, 0]], [4, 5, 6, 7, [0, 1, 0]], [0, 1, 5, 4, [0, 0, -1]], [3, 2, 6, 7, [0, 0, 1]], [0, 3, 7, 4, [-1, 0, 0]], [1, 2, 6, 5, [1, 0, 0]]].forEach(f => poly(f.slice(0, 4).map(i => q[i]), c, item, a, f[4]));
+    edge([q[0], q[1], q[2], q[3]]); edge([q[4], q[5], q[6], q[7]]); for (let k = 0; k < 4; k++) lines.push([q[k], q[k + 4]]);
+  };
+  bld.levels.forEach((L, li) => {
+    if (o.only != null && o.only !== li) return;
+    const { bot, top } = Z[li], sel = (t, i) => o.isSel && o.isSel(li, t, i), it = (t, i) => ({ lv: li, t, i });
+    (L.columns || []).forEach((c, i) => {
+      const a = (c.cx ?? DEF.col) / 2 + 0.004, b = (c.cy ?? DEF.col) / 2 + 0.004;   // ใหญ่กว่าคานเล็กน้อย กันผิวซ้อนกระพริบ
+      box(c.x - a, c.x + a, bot, top + 0.004, c.y - b, c.y + b, sel('col', i) ? COL.sel : COL.col, it('col', i));
+      labels.push({ p: [c.x, top + 0.25, c.y], t: c.id, k: 'col', lv: li });
+    });
+    (L.beams || []).forEach((b, i) => {
+      const w = (b.b ?? DEF.b) / 2, h = b.h ?? DEF.h, H = Math.abs(b.y1 - b.y2) < 1e-6, x0 = Math.min(b.x1, b.x2), x1 = Math.max(b.x1, b.x2), y0 = Math.min(b.y1, b.y2), y1 = Math.max(b.y1, b.y2);
+      const c = sel('beam', i) ? COL.sel : o.beamColor ? hex(o.beamColor(b)).map(v => 0.35 + 0.65 * v) : COL.beam, tp = top - (H ? 0 : 0.003);
+      H ? box(x0, x1, tp - h, tp, y0 - w, y0 + w, c, it('beam', i)) : box(x0 - w, x0 + w, tp - h, tp, y0, y1, c, it('beam', i));
+      const wh = +(L.loads && L.loads.wallHeight) || 0;
+      if (o.wall && b.wall !== false && wh > 0) {
+        const lim = Z[li + 1] && o.only == null ? Math.min(top + wh, Z[li + 1].top - 0.3) : top + wh;
+        H ? box(x0, x1, top + 0.004, lim, y0 - 0.05, y0 + 0.05, COL.wall, null, 0.45) : box(x0 - 0.05, x0 + 0.05, top + 0.004, lim, y0, y1, COL.wall, null, 0.45);
+      }
+    });
+    const roofs = L.roofs || [], under = s => o.roof && s.DL != null && roofs.some(r => Math.min(Math.max(r.x1, r.x2), Math.max(s.x1, s.x2)) - Math.max(Math.min(r.x1, r.x2), Math.min(s.x1, s.x2)) > 0.01 && Math.min(Math.max(r.y1, r.y2), Math.max(s.y1, s.y2)) - Math.max(Math.min(r.y1, r.y2), Math.min(s.y1, s.y2)) > 0.01);
+    if (o.slab) (L.slabs || []).forEach((s, i) => {
+      if (under(s)) return;   // พื้นที่กำหนด DL เองใต้หลังคา = ใส่แทนน้ำหนักหลังคา ไม่ใช่แผ่นจริง
+      const t = E.slabDL(s, L.loads || {}).t, tp = top - 0.012;
+      box(Math.min(s.x1, s.x2), Math.max(s.x1, s.x2), tp - (t > 0 ? t : 0.1), tp, Math.min(s.y1, s.y2), Math.max(s.y1, s.y2), sel('slab', i) ? COL.sel : s.type === 'precast' ? COL.precast : COL.cast, it('slab', i));
+    });
+    if (o.roof) roofs.forEach((r, i) => {
+      const q = E.roofShape(r, roofs), up = 0.09 + 0.13 * q.geom.t;   // ยกให้ท้องหลังคาพ้นมุมบนของคาน
+      const W = (p, d = 0) => [p[0], top + up + p[2] + d, p[1]], c = sel('roof', i) ? COL.sel : COL.roof, a = o.clear ? 0.35 : 1, th = 0.07;
+      q.faces.forEach(f => {
+        poly(f.map(p => W(p)), c, it('roof', i), a, [0, 1, 0]); poly(f.map(p => W(p, -th)), c.map(v => v * 0.8), it('roof', i), a, [0, -1, 0]);
+        f.forEach((p, k) => { const n = f[(k + 1) % f.length]; poly([W(p), W(n), W(n, -th), W(p, -th)], c.map(v => v * 0.85), it('roof', i), a); });
+        edge(f.map(p => W(p)));
+      });
+      q.walls.forEach(f => { poly(f.map(p => W(p, -th - 0.005)), sel('roof', i) ? COL.sel : COL.gable, it('roof', i), a); edge(f.map(p => W(p, -th - 0.005))); });
+      const f = q.lines[0] || [q.faces[0][0], q.faces[0][2]];
+      labels.push({ p: W([(f[0][0] + f[1][0]) / 2, (f[0][1] + f[1][1]) / 2, Math.max(f[0][2], f[1][2])], 0.3), t: r.name, k: 'roof', lv: li });
+    });
+  });
+  // แนวกริดที่ระดับล่างสุดที่แสดง
+  const z0 = o.only != null && Z[o.only] ? Z[o.only].bot : 0, g = bld.grid || { x: [], y: [] }, grid = [];
+  if (g.x.length && g.y.length) {
+    const X = g.x.map(a => a.v), Y = g.y.map(a => a.v), x0 = Math.min(...X) - 1.5, x1 = Math.max(...X) + 0.8, y0 = Math.min(...Y) - 0.8, y1 = Math.max(...Y) + 1.5;
+    g.x.forEach(a => { grid.push([[a.v, z0, y0], [a.v, z0, y1]]); labels.push({ p: [a.v, z0, y1 + 0.35], t: a.n, k: 'grid' }); });
+    g.y.forEach(a => { grid.push([[x0, z0, a.v], [x1, z0, a.v]]); labels.push({ p: [x0 - 0.35, z0, a.v], t: a.n, k: 'grid' }); });
+    if (min[0] < Infinity) bld.levels.forEach((l, i) => { if (o.only == null || o.only === i) labels.push({ p: [x0 - 0.35, Z[i].top, y1 + 0.35], t: `${l.name} +${(Z[i].top - (i ? o.gap * i : 0)).toFixed(2)}`, k: 'lv' }); });
+  }
+  if (min[0] === Infinity) { [[0, 0, 0], [4, 3, 4]].forEach(grow); (g.x || []).forEach(a => grow([a.v, 0, 0])); (g.y || []).forEach(a => grow([0, 0, a.v])); }
+  return { tris, lines, grid, labels, min, max };
+}
+
+/* ---------- เมทริกซ์ (column-major) ---------- */
+const mul = (a, b) => { const r = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let i = 0; i < 4; i++) for (let k = 0; k < 4; k++) r[c * 4 + i] += a[k * 4 + i] * b[c * 4 + k]; return r; };
+const FOV = 35 * Math.PI / 180;
+function camera(cam, w, h) {
+  const cp = Math.cos(cam.pitch), dir = [cp * Math.sin(cam.yaw), Math.sin(cam.pitch), cp * Math.cos(cam.yaw)];   // จากเป้าหมายไปหากล้อง
+  const right = [Math.cos(cam.yaw), 0, -Math.sin(cam.yaw)], up = cross(dir, right), eye = cam.t.map((v, i) => v + dir[i] * cam.d);
+  const V = [right[0], up[0], dir[0], 0, right[1], up[1], dir[1], 0, right[2], up[2], dir[2], 0, -dot(right, eye), -dot(up, eye), -dot(dir, eye), 1];
+  const f = 1 / Math.tan(FOV / 2), n = Math.max(0.05, cam.d / 200), F = cam.d * 8 + 200;
+  const M = mul([f / (w / h), 0, 0, 0, 0, f, 0, 0, 0, 0, (F + n) / (n - F), -1, 0, 0, 2 * F * n / (n - F), 0], V);
+  return { M, eye, dir, right, up, f, aspect: w / h };
+}
+function project(M, p, w, h) {
+  const c = [0, 1, 3].map(i => M[i] * p[0] + M[4 + i] * p[1] + M[8 + i] * p[2] + M[12 + i]); if (c[2] <= 0) return null;
+  return [(c[0] / c[2] + 1) / 2 * w, (1 - c[1] / c[2]) / 2 * h];
+}
+// ชิ้นแรกที่รังสีจากจุดบนจอชน (ข้ามผนังซึ่งเลือกไม่ได้)
+function pick(scene, cam, px, py, w, h) { const r = ray(scene, cam, px, py, w, h); return r && r.item; }
+// มีชิ้นทึบบังจุด p (ใกล้กล้องกว่าเกิน 0.35 ม.) หรือไม่
+function hidden(scene, cam, p, q, w, h) { const r = ray(scene, cam, q[0], q[1], w, h, true); return !!r && r.t < Math.hypot(...sub(p, camera(cam, w, h).eye)) - 0.35; }
+function ray(scene, cam, px, py, w, h, opaque) {
+  const c = camera(cam, w, h), nx = (2 * px / w - 1) * c.aspect / c.f, ny = (1 - 2 * py / h) / c.f;
+  const d = unit([0, 1, 2].map(i => c.right[i] * nx + c.up[i] * ny - c.dir[i])); let best = null, bt = Infinity;
+  scene.tris.forEach(q => {
+    if (!q.item || (opaque && q.a < 1)) return; const e1 = sub(q.p[1], q.p[0]), e2 = sub(q.p[2], q.p[0]), P = cross(d, e2), det = dot(e1, P); if (Math.abs(det) < 1e-12) return;
+    const T = sub(c.eye, q.p[0]), u = dot(T, P) / det; if (u < 0 || u > 1) return; const Q = cross(T, e1), v = dot(d, Q) / det; if (v < 0 || u + v > 1) return;
+    const t = dot(e2, Q) / det; if (t > 1e-6 && t < bt) { bt = t; best = q.item; }
+  });
+  return best && { item: best, t: bt };
+}
+function fitCam(scene, cam, aspect) {
+  const t = scene.min.map((v, i) => (v + scene.max[i]) / 2), r = Math.hypot(...sub(scene.max, scene.min)) / 2;
+  return Object.assign(cam, { t, d: Math.max(3, r / Math.sin(FOV / 2) * (aspect < 1 ? 1 / aspect : 1) * 1.08) });
+}
+
+/* ---------- ส่วนวาดบนจอ ---------- */
+function create(gc, tc, onPick) {
+  const gl = gc.getContext('webgl', { antialias: true, preserveDrawingBuffer: true }); if (!gl) return null;
+  let prog, loc, bufs, scene = null, count = {}, raf = 0; const cam = { yaw: 0.6, pitch: 0.45, d: 20, t: [0, 0, 0] };
+  const init = () => {
+    const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); return x; };
+    prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec3 p;attribute vec4 c;uniform mat4 m;varying vec4 v;void main(){v=c;gl_Position=m*vec4(p,1.0);}'));
+    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec4 v;void main(){gl_FragColor=vec4(v.rgb*v.a,v.a);}'));
+    gl.linkProgram(prog); gl.useProgram(prog); loc = { p: gl.getAttribLocation(prog, 'p'), c: gl.getAttribLocation(prog, 'c'), m: gl.getUniformLocation(prog, 'm') };
+    bufs = { solid: gl.createBuffer(), clear: gl.createBuffer(), line: gl.createBuffer() };
+  };
+  init();
+  const light = unit([0.45, 0.8, 0.62]);
+  const upload = () => {
+    const solid = [], clear = [], line = [];
+    scene.tris.forEach(q => { const k = 0.66 + 0.34 * Math.max(0, dot(q.n, light)) + 0.06 * q.n[0]; const to = q.a < 1 ? clear : solid; q.p.forEach(p => to.push(...p, ...q.c.map(v => Math.min(1, v * k)), q.a)); });
+    scene.lines.forEach(l => l.forEach(p => line.push(...p, 0.2, 0.24, 0.3, 0.55))); scene.grid.forEach(l => l.forEach(p => line.push(...p, 0.5, 0.58, 0.68, 0.8)));
+    Object.entries({ solid, clear, line }).forEach(([k, a]) => { gl.bindBuffer(gl.ARRAY_BUFFER, bufs[k]); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(a), gl.STATIC_DRAW); count[k] = a.length / 7; });
+  };
+  const drawBuf = (k, mode) => { if (!count[k]) return; gl.bindBuffer(gl.ARRAY_BUFFER, bufs[k]); gl.enableVertexAttribArray(loc.p); gl.enableVertexAttribArray(loc.c); gl.vertexAttribPointer(loc.p, 3, gl.FLOAT, false, 28, 0); gl.vertexAttribPointer(loc.c, 4, gl.FLOAT, false, 28, 12); gl.drawArrays(mode, 0, count[k]); };
+  let showText = true;
+  const render = () => {
+    raf = 0; if (!scene || gl.isContextLost()) return; const w = gc.clientWidth, h = gc.clientHeight, r = Math.min(2, window.devicePixelRatio || 1); if (!w || !h) return;
+    [gc, tc].forEach(c => { if (c.width !== Math.round(w * r) || c.height !== Math.round(h * r)) { c.width = Math.round(w * r); c.height = Math.round(h * r); } });
+    const M = camera(cam, w, h).M;
+    gl.viewport(0, 0, gc.width, gc.height); gl.clearColor(0.955, 0.968, 0.985, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.uniformMatrix4fv(loc.m, false, new Float32Array(M));
+    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1); drawBuf('solid', gl.TRIANGLES); drawBuf('line', gl.LINES);
+    gl.depthMask(false); drawBuf('clear', gl.TRIANGLES); gl.depthMask(true);
+    const x = tc.getContext('2d'); x.setTransform(r, 0, 0, r, 0, 0); x.clearRect(0, 0, w, h); x.textAlign = 'center'; x.textBaseline = 'middle';
+    scene.labels.forEach(l => {
+      if (!showText && (l.k === 'col' || l.k === 'roof')) return; const p = project(M, l.p, w, h); if (!p || (l.k === 'col' && hidden(scene, cam, l.p, p, w, h))) return;
+      if (l.k === 'grid') { x.beginPath(); x.arc(p[0], p[1], 10, 0, 7); x.fillStyle = '#fff'; x.fill(); x.strokeStyle = '#556'; x.lineWidth = 1; x.stroke(); }
+      x.font = `${l.k === 'col' ? 11 : 12}px Tahoma,"Noto Sans Thai",sans-serif`; if (l.k === 'lv') p[0] = Math.max(p[0], x.measureText(l.t).width / 2 + 6);   // ไม่ให้ชื่อชั้นตกขอบซ้าย
+      if (l.k !== 'grid') { x.lineWidth = 3; x.strokeStyle = 'rgba(255,255,255,.9)'; x.strokeText(l.t, p[0], p[1]); }
+      x.fillStyle = l.k === 'roof' ? '#8a2f20' : l.k === 'lv' ? '#1f4f9c' : '#223'; x.fillText(l.t, p[0], p[1]);
+    });
+  };
+  const ask = () => { if (!raf) raf = requestAnimationFrame(render); };
+  gc.addEventListener('webglcontextlost', e => e.preventDefault()); gc.addEventListener('webglcontextrestored', () => { init(); if (scene) upload(); ask(); });
+  // เมาส์: ลากซ้าย = หมุน, ลากขวา/กลาง/Shift+ลาก = เลื่อน, ลูกกลิ้ง = ซูม ; จอสัมผัส: นิ้วเดียวหมุน สองนิ้วซูม+เลื่อน
+  const ptr = new Map(); let moved = 0;
+  const pan = (dx, dy) => { const c = camera(cam, gc.clientWidth, gc.clientHeight), k = 2 * cam.d * Math.tan(FOV / 2) / gc.clientHeight; cam.t = cam.t.map((v, i) => v - c.right[i] * dx * k + c.up[i] * dy * k); };
+  const zoom = f => { cam.d = Math.max(1, Math.min(500, cam.d * f)); };
+  gc.addEventListener('contextmenu', e => e.preventDefault());
+  gc.addEventListener('pointerdown', e => { gc.setPointerCapture(e.pointerId); if (!ptr.size) moved = 0; ptr.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button }); if (ptr.size > 1) moved = 99; });
+  gc.addEventListener('pointermove', e => {
+    const p = ptr.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    if (ptr.size === 2) { const o = [...ptr.entries()].find(q => q[0] !== e.pointerId)[1], a = Math.hypot(p.x - o.x, p.y - o.y), b = Math.hypot(e.clientX - o.x, e.clientY - o.y); if (a > 5 && b > 5) zoom(a / b); pan(dx / 2, dy / 2); }
+    else if (p.b || e.shiftKey) pan(dx, dy);
+    else if (moved + Math.abs(dx) + Math.abs(dy) > 4) { cam.yaw -= dx * 0.008; cam.pitch = Math.max(-0.3, Math.min(1.5707, cam.pitch + dy * 0.008)); }
+    moved += Math.abs(dx) + Math.abs(dy); p.x = e.clientX; p.y = e.clientY; ask();
+  });
+  const end = click => e => { const p = ptr.get(e.pointerId); ptr.delete(e.pointerId); if (click && p && !p.b && moved <= 4 && scene) { const r = gc.getBoundingClientRect(); onPick(pick(scene, cam, e.clientX - r.left, e.clientY - r.top, r.width, r.height), e.shiftKey || e.ctrlKey || e.metaKey); } };
+  gc.addEventListener('pointerup', end(true)); gc.addEventListener('pointercancel', end(false));
+  gc.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.0015)); ask(); }, { passive: false });
+  return {
+    cam, render,
+    set(s, text) { scene = s; showText = text; upload(); ask(); },
+    fit() { if (scene) { fitCam(scene, cam, gc.clientWidth / Math.max(1, gc.clientHeight)); ask(); } },
+    view(yaw, pitch) { cam.yaw = yaw; cam.pitch = pitch; this.fit(); }, ask,
+    png() { render(); const c = document.createElement('canvas'); c.width = gc.width; c.height = gc.height; const x = c.getContext('2d'); x.drawImage(gc, 0, 0); x.drawImage(tc, 0, 0); return c; }
+  };
+}
+const api = { build, levelZ, camera, project, pick, fitCam, create };
+if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PlanView3D = api;
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -15,7 +15,7 @@ const curLv = () => S.bld.levels[S.lv];
 const lvLabel = nm => /^\s*ชั้น/.test(nm) ? String(nm).trim() : 'ชั้น ' + nm;
 const MV = {};
 ['meta', 'grid', 'design'].forEach(k => Object.defineProperty(MV, k, { enumerable: true, get: () => S.bld[k], set: v => { S.bld[k] = v; } }));
-['loads', 'beams', 'columns', 'slabs'].forEach(k => Object.defineProperty(MV, k, { enumerable: true, get: () => curLv()[k], set: v => { curLv()[k] = v; } }));
+['loads', 'beams', 'columns', 'slabs', 'roofs'].forEach(k => Object.defineProperty(MV, k, { enumerable: true, get: () => curLv()[k], set: v => { curLv()[k] = v; } }));
 Object.defineProperty(MV, 'level', { enumerable: true, get: () => ({ name: curLv().name, z: 0 }) });
 Object.defineProperty(S, 'model', { get: () => MV });
 const PAL = ['#1f77b4', '#d62728', '#2ca02c', '#9467bd', '#ff7f0e', '#17becf', '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22'];
@@ -34,8 +34,9 @@ const tint = (hex, f = 0.72) => {   // ผสมสีกับขาว ใช�
 
 /* ---------- การเลือก ----------
  * S.sel = null | {t, i} (ชิ้นเดียว) | {t:'multi', items:[{t,i}...]} (หลายชิ้น) ; t = beam | col | slab */
-const ARR = { beam: 'beams', col: 'columns', slab: 'slabs' };
-const TNAME = { beam: 'คาน', col: 'เสา', slab: 'พื้น' };
+const ARR = { beam: 'beams', col: 'columns', slab: 'slabs', roof: 'roofs' };
+const TNAME = { beam: 'คาน', col: 'เสา', slab: 'พื้น', roof: 'หลังคา' };
+const RTYPE = { gable: 'จั่ว', hip: 'ปั้นหยา', shed: 'เพิงหมาแหงน' };
 function selItems() { return !S.sel ? [] : S.sel.t === 'multi' ? S.sel.items : [S.sel]; }
 function isSel(t, i) { return selItems().some(x => x.t === t && x.i === i); }
 function setSel(items) {
@@ -43,7 +44,7 @@ function setSel(items) {
   S.sel = !u.length ? null : u.length === 1 ? { t: u[0].t, i: u[0].i } : { t: 'multi', items: u };
 }
 function toggleSel(t, i) { const it = selItems(); setSel(isSel(t, i) ? it.filter(x => !(x.t === t && x.i === i)) : it.concat([{ t, i }])); }
-function selectAll(types = ['beam', 'col', 'slab']) {
+function selectAll(types = ['beam', 'col', 'slab', 'roof']) {
   const items = []; types.forEach(t => S.model[ARR[t]].forEach((_, i) => items.push({ t, i }))); setSel(items);
 }
 
@@ -74,7 +75,7 @@ function keyPoints() {
   m.grid.x.forEach(gx => m.grid.y.forEach(gy => pts.push([gx.v, gy.v])));
   m.columns.forEach(c => pts.push([c.x, c.y]));
   m.beams.forEach(b => { pts.push([b.x1, b.y1], [b.x2, b.y2]); });
-  m.slabs.forEach(s => { pts.push([s.x1, s.y1], [s.x2, s.y1], [s.x1, s.y2], [s.x2, s.y2]); });
+  m.slabs.concat(m.roofs).forEach(s => { pts.push([s.x1, s.y1], [s.x2, s.y1], [s.x1, s.y2], [s.x2, s.y2]); });
   // จุดตัดคานกับแนวกริด
   m.grid.x.forEach(gx => m.beams.forEach(b => { if (Math.abs(b.y1 - b.y2) < 1e-6) pts.push([gx.v, b.y1]); }));
   m.grid.y.forEach(gy => m.beams.forEach(b => { if (Math.abs(b.x1 - b.x2) < 1e-6) pts.push([b.x1, gy.v]); }));
@@ -120,6 +121,9 @@ function draw() {
       o += `<rect x="${sx(c.x) - zx}" y="${sy(c.y) - zy}" width="${2 * zx}" height="${2 * zy}" fill="none" stroke="#8a96a3" stroke-width="1.2" stroke-dasharray="3 2"/>`; });
     o += '</g>';
   }
+  // หลังคา: พื้นที่ใต้พื้น ส่วนเส้นสัน/ชายคาวาดทับคานภายหลัง
+  const rsh = m.roofs.map(q => E.roofShape(q, m.roofs)), rpt = p => `${sx(p[0])},${sy(p[1])}`;
+  m.roofs.forEach((q, i) => { const g = rsh[i].geom; o += `<g data-t="roof" data-i="${i}" style="cursor:pointer"><rect x="${sx(g.x1)}" y="${sy(g.y1)}" width="${(g.x2 - g.x1) * v.s}" height="${(g.y2 - g.y1) * v.s}" fill="${isSel('roof', i) ? '#ffe9a8' : '#fbe6e0'}" fill-opacity=".75"/></g>`; });
   // พื้น
   m.slabs.forEach((s, i) => {
     const x1 = Math.min(s.x1, s.x2), x2 = Math.max(s.x1, s.x2), y1 = Math.min(s.y1, s.y2), y2 = Math.max(s.y1, s.y2);
@@ -165,7 +169,19 @@ function draw() {
     o += '</g>';
   });
   // ขอบพื้นที่ไม่มีคาน: แดง = น้ำหนักพื้นหาย, ส้ม = ขอบด้านสั้นของพื้นทางเดียว
-  if (res) res.slabs.forEach(q => q.missing.forEach(e => e.segs.forEach(([a, b]) => {
+  m.roofs.forEach((q, i) => {
+    const sel = isSel('roof', i), c = sel ? '#d08a00' : '#b0452f', st = `fill="none" stroke="${c}" stroke-width="${sel ? 2.4 : 1.4}"`, g = rsh[i].geom, eave = rsh[i].faces, lines = rsh[i].lines;
+    const all = eave.flat(), X = all.map(p => p[0]), Y = all.map(p => p[1]), ex = g.ends.map(e => e.ext);   // ชายคาในผังไม่รวมส่วนที่ยืดเข้าหลังคาข้างเคียง
+    const bx = [Math.min(...X) + (g.X ? ex[0] : 0), Math.max(...X) - (g.X ? ex[1] : 0), Math.min(...Y) + (g.X ? 0 : ex[0]), Math.max(...Y) - (g.X ? 0 : ex[1])];
+    const t = `${q.name} · ${RTYPE[q.type]} ${+q.slope.toFixed(1)}°${q.load === false ? ' (ไม่คิดน้ำหนัก)' : ''}`, tx = sx(g.x1) + 8, ty = sy(g.y1) + 0.16 * (g.y2 - g.y1) * v.s + 4, tw = textW(t, 12, 600);
+    obstacles.push({ box: [tx, ty - 12, tx + tw, ty + 4], w: 1 });
+    o += `<g data-t="roof" data-i="${i}" style="cursor:pointer"><rect x="${sx(bx[0])}" y="${sy(bx[2])}" width="${(bx[1] - bx[0]) * v.s}" height="${(bx[3] - bx[2]) * v.s}" ${st} stroke-dasharray="8 4" pointer-events="stroke"/>`
+      + lines.map(l => `<polyline points="${l.map(rpt).join(' ')}" stroke="transparent" stroke-width="10" fill="none"/><polyline points="${l.map(rpt).join(' ')}" ${st}/>`).join('');
+    if (q.type === 'shed') { const mu = (g.u0 + g.u1) / 2, hi = q.flip ? g.v0 : g.v1, lo = q.flip ? g.v1 : g.v0, P = (u, w) => g.X ? [sx(u), sy(w)] : [sx(w), sy(u)], a = P(mu, hi + (lo - hi) * .3), b = P(mu, hi + (lo - hi) * .7), dx = Math.sign(b[0] - a[0]) * 7, dy = Math.sign(b[1] - a[1]) * 7;
+      o += `<path d="M${a} L${b} M${b[0] - dx - dy * .6} ${b[1] - dy - dx * .6} L${b} L${b[0] - dx + dy * .6} ${b[1] - dy + dx * .6}" ${st}/>`; }
+    o += `<text x="${tx}" y="${ty}" font-size="12" font-weight="600" fill="#8a2f20" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(t)}</text></g>`;
+  });
+  if (res) res.slabs.concat(res.roofs).forEach(q => q.missing.forEach(e => e.segs.forEach(([a, b]) => {
     const [X1, Y1] = e.o === 'H' ? W2S(a, e.c) : W2S(e.c, a), [X2, Y2] = e.o === 'H' ? W2S(b, e.c) : W2S(e.c, b);
     o += `<line x1="${X1}" y1="${Y1}" x2="${X2}" y2="${Y2}" stroke="${e.lost > 0.5 ? '#e00' : '#e67e00'}" stroke-width="5" stroke-dasharray="10 6" pointer-events="none"/>`;
   })));
@@ -255,7 +271,7 @@ function draw() {
   if (S.draft && S.mouse) {
     const [mx, my] = W2S(S.mouse[0], S.mouse[1]);
     if (S.draft.t === 'beam') { const [ax, ay] = W2S(S.draft.p[0], S.draft.p[1]); o += `<line x1="${ax}" y1="${ay}" x2="${mx}" y2="${my}" stroke="#1f6feb" stroke-width="3" stroke-dasharray="6 4"/>`; }
-    if (S.draft.t === 'slab') { const [ax, ay] = W2S(S.draft.p[0], S.draft.p[1]); o += `<rect x="${Math.min(ax, mx)}" y="${Math.min(ay, my)}" width="${Math.abs(mx - ax)}" height="${Math.abs(my - ay)}" fill="#1f6feb" fill-opacity=".12" stroke="#1f6feb" stroke-dasharray="6 4"/>`; }
+    if (S.draft.t === 'slab' || S.draft.t === 'roof') { const [ax, ay] = W2S(S.draft.p[0], S.draft.p[1]); o += `<rect x="${Math.min(ax, mx)}" y="${Math.min(ay, my)}" width="${Math.abs(mx - ax)}" height="${Math.abs(my - ay)}" fill="#1f6feb" fill-opacity=".12" stroke="#1f6feb" stroke-dasharray="6 4"/>`; }
   }
   if (S.box) {   // กรอบเลือก: ลากไปขวา = ต้องอยู่ในกรอบทั้งชิ้น (เส้นทึบ), ลากไปซ้าย = แตะกรอบก็เลือก (เส้นประ)
     const b = S.box, win = b.x1 >= b.x0;
@@ -266,9 +282,9 @@ function draw() {
   drawLegend();
   const sw = $('#slabWarn');
   if (sw) {
-    const bad = res ? res.slabs.filter(q => q.missing.length) : [];
+    const bad = res ? res.slabs.concat(res.roofs).filter(q => q.missing.length) : [], nmOf = a => a.map(q => (q.slab || q.roof).name).join(', '), bs = bad.filter(q => q.slab), br = bad.filter(q => q.roof);
     sw.hidden = !bad.length; sw.classList.toggle('lost', !!(res && res.lost > 0.5));
-    sw.textContent = bad.length ? `⚠ พื้น ${bad.map(q => q.slab.name).join(', ')}: ขอบไม่มีคาน (เส้นประในผัง)` + (res.lost > 0.5 ? ` น้ำหนักพื้น ${fmt(res.lost)} กก. หายไป ผลคำนวณน้อยกว่าจริง` : '') : '';
+    sw.textContent = bad.length ? `⚠ ${[bs.length && 'พื้น ' + nmOf(bs), br.length && 'หลังคา ' + nmOf(br)].filter(Boolean).join(' และ ')}: ขอบไม่มีคาน (เส้นประในผัง)` + (res.lost > 0.5 ? ` น้ำหนัก${E.lostWhat(res)} ${fmt(res.lost)} กก. หายไป ผลคำนวณน้อยกว่าจริง` : '') : '';
   }
   const hm = $('#hintM'); if (hm) { hm.hidden = !S.hiddenF; hm.textContent = S.hiddenF ? `ซ่อนค่าแรง ${S.hiddenF} คานเพราะที่ไม่พอ (ซูมเข้าเพื่อดู)` : ''; }
 }
@@ -326,6 +342,7 @@ function readNum(inp, old, opt = {}) {
   if (t === '' || !Number.isFinite(v)) msg = 'กรุณากรอกตัวเลข';
   else if (opt.pos && v <= 0) msg = 'ค่านี้ต้องมากกว่า 0';
   else if (opt.min0 && v < 0) msg = 'ค่านี้ต้องไม่ติดลบ';
+  else if (opt.max != null && v > opt.max) msg = `ค่านี้ต้องไม่เกิน ${opt.max}`;
   if (msg) { alert(msg); inp.value = inp.defaultValue; return null; }   // คืนค่าที่แสดงอยู่ก่อนแก้
   return v;
 }
@@ -356,7 +373,7 @@ function addLevel(copyAll) {
   const t = prompt(copyAll ? `ชื่อชั้นใหม่ (คัดลอกจาก "${src.name}")` : 'ชื่อชั้นใหม่ (คัดลอกเฉพาะเสาจากชั้นบนสุด)', 'ชั้น ' + (L.length + 1)); if (t == null) return;
   const c = JSON.parse(JSON.stringify(src));
   snapshot();
-  L.push({ name: t.trim() || 'ชั้น ' + (L.length + 1), height: c.height, loads: c.loads, beams: copyAll ? c.beams : [], columns: copyAll ? c.columns : c.columns.map(({ P, Pnote, ...o }) => o), slabs: copyAll ? c.slabs : [] });
+  L.push({ name: t.trim() || 'ชั้น ' + (L.length + 1), height: c.height, loads: c.loads, beams: copyAll ? c.beams : [], columns: copyAll ? c.columns : c.columns.map(({ P, Pnote, ...o }) => o), slabs: copyAll ? c.slabs : [], roofs: copyAll ? c.roofs : [] });
   S.lv = L.length - 1; S.sel = null; S.draft = null; commit();
 }
 function renderGeneral() {
@@ -453,13 +470,13 @@ function bindId(id, obj, arr, key, label) {   // แก้รหัส: ห้�
 }
 function renderMulti(el) {
   const m = S.model, items = selItems();
-  const by = { beam: [], col: [], slab: [] }; items.forEach(x => { const o = m[ARR[x.t]][x.i]; if (o) by[x.t].push(o); });
+  const by = { beam: [], col: [], slab: [], roof: [] }; items.forEach(x => { const o = m[ARR[x.t]][x.i]; if (o) by[x.t].push(o); });
   const cnt = Object.keys(by).filter(t => by[t].length).map(t => `${TNAME[t]} ${by[t].length}`).join(', ');
   // ช่องกรอกของหลายชิ้น: ค่าเท่ากันทุกชิ้นแสดงค่า ไม่เท่ากันเว้นว่าง (หลายค่า) ; แก้แล้วใช้กับทุกชิ้นของชนิดนั้น
   const same = (arr, f) => { const v = arr.map(f); return v.every(x => x === v[0]) ? v[0] : undefined; };
   const mf = (label, id, v, type = 'number', step = '0.01') => `<label>${label}</label><input id="${id}" type="${type}" ${type === 'number' ? `step="${step}"` : ''} value="${esc(v ?? '')}" placeholder="${v === undefined ? 'หลายค่า' : ''}">`;
   let h = `<h3>เลือก ${items.length} รายการ</h3><p class="note">${cnt} · Shift+คลิก เพื่อเพิ่ม/เอาออก · แก้ค่าด้านล่างจะใช้กับทุกรายการที่เลือกของชนิดนั้น</p>
-    <div class="btnrow">${['beam', 'col', 'slab'].filter(t => by[t].length && by[t].length < items.length).map(t => `<button data-only="${t}">เหลือเฉพาะ${TNAME[t]}</button>`).join('')}</div>`;
+    <div class="btnrow">${['beam', 'col', 'slab', 'roof'].filter(t => by[t].length && by[t].length < items.length).map(t => `<button data-only="${t}">เหลือเฉพาะ${TNAME[t]}</button>`).join('')}</div>`;
   if (by.beam.length) {
     const wall = same(by.beam, b => b.wall !== false);
     h += `<h3>คาน ${by.beam.length} ตัว</h3><div class="f">
@@ -474,6 +491,9 @@ function renderMulti(el) {
       ${mf('ขนาดด้าน x (ม.)', 'm_cx', same(by.col, c => c.cx ?? DEF_COL))}${mf('ขนาดด้าน y (ม.)', 'm_cy', same(by.col, c => c.cy ?? DEF_COL))}${mf('แรงใส่เองลงหัวเสา P (กก./ต้น)', 'm_P', same(by.col, c => c.P ?? 0), 'number', 1)}</div>
       <p class="note">เสา: ${by.col.map(c => esc(c.id)).join(', ')}</p>`;
   }
+  if (by.roof.length) h += `<h3>หลังคา ${by.roof.length} ผืน</h3><div class="f">
+      ${mf('ความลาดเอียง (องศา)', 'm_rslope', same(by.roof, q => q.slope), 'number', 1)}${mf('ชายคายื่น (ม.)', 'm_roh', same(by.roof, q => q.oh), 'number', 0.05)}
+      ${mf('วัสดุมุง (กก./ตร.ม.)', 'm_rcover', same(by.roof, q => q.cover), 'number', 1)}${mf('โครงหลังคา+ฝ้า (กก./ตร.ม.)', 'm_rframe', same(by.roof, q => q.frame), 'number', 1)}${mf('LL (กก./ตร.ม.)', 'm_rLL', same(by.roof, q => q.LL), 'number', 1)}</div>`;
   if (by.slab.length) {
     const ty = same(by.slab, s => s.type === 'precast' ? 'precast' : 'cast'), tv = same(by.slab, s => s.t ?? null);   // null = ใช้ค่าทั่วไปทุกแผ่น, undefined = หลายค่า
     h += `<h3>พื้น ${by.slab.length} แผ่น</h3><div class="f">
@@ -496,6 +516,7 @@ function renderMulti(el) {
     $('#m_wall').onchange = e => { if (!e.target.value) return; apply(by.beam, b => { b.wall = e.target.value === '1'; }); };
   }
   if (by.col.length) { numIn('m_cx', by.col, 'cx', { pos: true }); numIn('m_cy', by.col, 'cy', { pos: true }); numIn('m_P', by.col, 'P', {}); }
+  if (by.roof.length) ['slope', 'oh', 'cover', 'frame', 'LL'].forEach(k => numIn('m_r' + k, by.roof, k, { min0: true, max: k === 'slope' ? 75 : undefined }));
   if (by.slab.length) {
     $('#m_type').onchange = e => { if (!e.target.value) return; apply(by.slab, s => { s.type = e.target.value; if (s.type === 'precast' && !s.dir) s.dir = 'X'; }); };
     numIn('m_t', by.slab, 't', { pos: true, blank: true }, 100); numIn('m_finish', by.slab, 'finish', { min0: true, blank: true }); numIn('m_LL', by.slab, 'LL', { min0: true, blank: true });
@@ -612,9 +633,48 @@ function renderProps() {
     bindId('p_name', s, m.slabs, 'name', 'พื้น'); bind('p_type', 'type'); bind('p_dir', 'dir'); bind('p_x1', 'x1', 'n'); bind('p_y1', 'y1', 'n'); bind('p_x2', 'x2', 'n'); bind('p_y2', 'y2', 'n');
     bind('p_span', 'span', 'o', { pos: true }); bind('p_DL', 'DL', 'o', { min0: true }); bind('p_finish', 'finish', 'o', { min0: true });
     $('#p_t').onchange = e => { const v = readNum(e.target, null, { blank: true, pos: true }); if (v === null) return; snapshot(); if (v === undefined) delete s.t; else s.t = v / 100; commit(); }; bind('p_LL', 'LL', 'o', { min0: true });
+  } else if (sel.t === 'roof') {
+    const q = m.roofs[sel.i]; if (!q) { S.sel = null; return renderProps(); }
+    renderRoof(el, q);
   }
   const bb = document.createElement('div'); bb.style.marginTop = '10px';
   bb.innerHTML = '<button id="p_del">ลบรายการนี้</button>'; el.appendChild(bb); $('#p_del').onclick = delSel;
+}
+
+/* ---------- หลังคา ---------- */
+const COVERS = ['cpac', 'tile_dbl', 'corr_l', 'corr_s', 'shingle', 'metal', 'zinc'];
+function renderRoof(el, q) {
+  const m = S.model, info = S.res && S.res.roofs.find(r => r.roof === q), opt = (v, t, on) => `<option value="${v}" ${on ? 'selected' : ''}>${t}</option>`, lib = COVERS.map(k => E.DL_LIB.find(x => x.k === k));
+  const hip = q.type === 'hip', known = lib.find(x => x.k === q.coverK && x.v === q.cover) || lib.find(x => x.v === q.cover);
+  let h = `<h3>หลังคา ${esc(q.name)}</h3><div class="f">
+    ${field('ชื่อหลังคา', 'p_name', q.name, 'text')}
+    <label>ทรงหลังคา</label><select id="p_rtype">${Object.keys(RTYPE).map(k => opt(k, RTYPE[k], q.type === k)).join('')}</select>
+    <label>แนวสัน / ชายคา</label><select id="p_ridge" ${hip ? 'disabled' : ''}>${hip ? opt('', 'ตามด้านยาว (อัตโนมัติ)', true) : opt('X', 'ซ้าย–ขวา (ลงคานแนวนอน)', q.ridge === 'X') + opt('Y', 'บน–ล่าง (ลงคานแนวตั้ง)', q.ridge === 'Y')}</select>
+    ${q.type === 'shed' ? `<label>ด้านสูง</label><select id="p_flip">${opt('0', q.ridge === 'X' ? 'ด้านล่างของผัง' : 'ด้านขวาของผัง', !q.flip)}${opt('1', q.ridge === 'X' ? 'ด้านบนของผัง' : 'ด้านซ้ายของผัง', q.flip)}</select>` : ''}
+    ${field('ความลาดเอียง (องศา)', 'p_slope', q.slope, 'number', 1)}${field('ชายคายื่น (ม. วัดราบ)', 'p_oh', q.oh, 'number', 0.05)}
+    ${field('x มุม 1', 'p_x1', q.x1)}${field('y มุม 1', 'p_y1', q.y1)}${field('x มุม 2', 'p_x2', q.x2)}${field('y มุม 2', 'p_y2', q.y2)}</div>
+    <h3>น้ำหนักหลังคา</h3><div class="f">
+    <label>คิดน้ำหนักลงคาน</label><select id="p_rload">${opt('1', 'คิด', q.load !== false)}${opt('0', 'ไม่คิด (แสดงรูปอย่างเดียว)', q.load === false)}</select>
+    <label>วัสดุมุง</label><select id="p_cov">${opt('', 'กำหนดเอง', !known)}${lib.map(x => opt(x.k, `${esc(x.name)} (${x.v})`, known === x)).join('')}</select>
+    ${field('น้ำหนักวัสดุมุง (กก./ตร.ม.)', 'p_cover', q.cover, 'number', 1)}${field('โครงหลังคา+ฝ้า (กก./ตร.ม.)', 'p_frame', q.frame, 'number', 1)}${field('LL (กก./ตร.ม. พื้นที่ราบ)', 'p_rLL', q.LL, 'number', 1)}
+    ${hip ? '' : `<label>ลงคานแนวไหน</label><select id="p_sup">${opt('ends', 'คานริมสองข้าง (โครงถัก/จันทันพาดเต็มช่วง)', q.support !== 'all')}${opt('all', 'ทุกคานที่ขนานสัน (มีเสาดั้งรับกลาง)', q.support === 'all')}</select>`}</div>`;
+  if (info) h += `<div class="${info.missing.length ? 'warn lost' : 'ok'}">${roofCalc(info)}</div>`;
+  h += `<p class="note">พิกัด = แนวศูนย์กลางคานที่รับหลังคา (ไม่รวมชายคา) น้ำหนักวัสดุมุงและโครงคิดตามพื้นที่ลาดเอียง LL คิดตามพื้นที่ราบ ; ไม่คิดแรงลม แรงถีบออกด้านข้างของจันทัน และไม่ออกแบบโครงหลังคา</p>`;
+  el.innerHTML = h;
+  const put = f => { snapshot(); f(); commit(); }, num = (id, k, o) => { $('#' + id).onchange = e => { const v = readNum(e.target, q[k], o); if (v != null) put(() => { q[k] = v; }); }; };
+  bindId('p_name', q, m.roofs, 'name', 'หลังคา');
+  $('#p_rtype').onchange = e => put(() => { q.type = e.target.value; }); $('#p_ridge').onchange = e => put(() => { q.ridge = e.target.value; });
+  if ($('#p_flip')) $('#p_flip').onchange = e => put(() => { q.flip = e.target.value === '1'; }); if ($('#p_sup')) $('#p_sup').onchange = e => put(() => { q.support = e.target.value; });
+  $('#p_rload').onchange = e => put(() => { q.load = e.target.value === '1'; });
+  $('#p_cov').onchange = e => { const x = lib.find(a => a.k === e.target.value); if (x) put(() => { q.cover = x.v; q.coverK = x.k; }); };
+  num('p_slope', 'slope', { min0: true, max: 75 }); [['p_oh', 'oh'], ['p_cover', 'cover'], ['p_frame', 'frame'], ['p_rLL', 'LL']].forEach(a => num(a[0], a[1], { min0: true }));
+  ['x1', 'y1', 'x2', 'y2'].forEach(k => { $('#p_' + k).onchange = e => { const v = readNum(e.target, q[k]); if (v == null) return; const o = k[0] + (k[1] === '1' ? 2 : 1); if (Math.abs(v - q[o]) < 0.1) { alert('หลังคาต้องกว้างอย่างน้อย 0.10 ม.'); e.target.value = q[k]; return; } put(() => { q[k] = v; }); }; });
+}
+const roofEdgeTxt = (info, f = fmt) => info.edges.map(e => `${e.o === 'H' ? 'y' : 'x'}=${f(e.c, 2)}: ${f(e.q)}`).join(', ');
+function roofCalc(info) {
+  const q = info.roof;
+  return `${esc(info.kind)}<br>สูงจากหลังคานถึงสัน ${fmt(info.rise, 2)} ม. ; พื้นที่ลาด ${fmt(info.areaSlope, 1)} ตร.ม. (ราบ ${fmt(info.area, 1)})<br>w = (${fmt(q.cover)} + ${fmt(q.frame)}) / cos ${+q.slope.toFixed(1)}° + ${fmt(q.LL)} = <b>${fmt(info.w, 1)}</b> กก./ตร.ม. พื้นที่ราบ`
+    + (info.edges.length ? `<br>ลงคาน (กก./ม.) ${esc(roofEdgeTxt(info))}<br>รวมลงคาน <b>${fmt(info.assigned)}</b> กก.` : '');
 }
 
 function lineOfBeam(id) { return S.res && S.res.lines.find(l => l.beams.some(b => b.id === id)); }
@@ -676,7 +736,7 @@ function diagramSvg(ln) {
 function renderResults() {
   const r = S.res, el = $('#tab-results'); if (!r) { el.innerHTML = ''; return; }
   let h = '';
-  if (r.lost > 0.5) h += `<div class="warn lost"><b>⚠ น้ำหนักพื้นหาย ${fmt(r.lost)} กก.</b> ขอบพื้นไม่มีคานรับ แรงในคานและเสาน้อยกว่าจริง ห้ามนำผลไปใช้จนกว่าจะใส่คาน</div>`;
+  if (r.lost > 0.5) h += `<div class="warn lost"><b>⚠ น้ำหนัก${E.lostWhat(r)}หาย ${fmt(r.lost)} กก.</b> ขอบ${E.lostWhat(r)}ไม่มีคานรับ แรงในคานและเสาน้อยกว่าจริง ห้ามนำผลไปใช้จนกว่าจะใส่คาน</div>`;
   if (S.bres.warnings.length) h += S.bres.warnings.map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join('');
   if (r.warnings.length) h += r.warnings.map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join('');
   else h += `<div class="ok">สมดุลแรง: น้ำหนักทั้งหมด ${fmt(r.totalExternal)} กก. = แรงที่เสา ${fmt(r.totalReact)} กก.</div>`;
@@ -706,9 +766,11 @@ function renderResults() {
   h += `<h3>น้ำหนักจากพื้น</h3><table><tr><th class="l">พื้น</th><th>หนา (ซม.)</th><th>DL</th><th>LL</th><th class="l">การถ่ายน้ำหนัก</th><th>ลงคาน (กก.)</th></tr>`;
   r.slabs.forEach(s => { h += `<tr><td class="l">${esc(s.slab.name)}</td><td>${s.customDL ? '-' : fmt(s.t * 100, 1)}</td><td>${fmt(s.DL)}${s.customDL ? '*' : ''}</td><td>${fmt(s.LL)}</td><td class="l" style="font-size:11.5px">${esc(s.kind)}</td><td>${fmt(s.assigned)}</td></tr>`; });
   h += '</table><div class="note">DL, LL หน่วย กก./ตร.ม. ; * = DL กำหนดเอง</div>';
+  if (r.roofs.length) h += `<h3>น้ำหนักจากหลังคา</h3><table><tr><th class="l">หลังคา</th><th>w (กก./ตร.ม.)</th><th class="l">การถ่ายน้ำหนัก (กก./ม.)</th><th>ลงคาน (กก.)</th></tr>${r.roofs.map(q => `<tr class="clk" data-roof="${esc(q.roof.name)}"><td class="l">${esc(q.roof.name)}</td><td>${fmt(q.w, 1)}</td><td class="l" style="font-size:11.5px">${esc(q.kind)}<br>${esc(roofEdgeTxt(q))}</td><td>${fmt(q.assigned)}</td></tr>`).join('')}</table>`;
   h += '<div class="note">สมมติฐาน: คานต่อเนื่อง EI คงที่ ฐานรองรับแนวดิ่งแข็ง บรรทุกเต็มทุกช่วง (ไม่สลับ LL) ไม่คิดแรงบิดจากคานยื่น</div>';
   el.innerHTML = h;
   el.querySelectorAll('[data-beam]').forEach(tr => tr.onclick = () => { const i = S.model.beams.findIndex(b => b.id === tr.dataset.beam); if (i >= 0) { S.sel = { t: 'beam', i }; update(); } });
+  el.querySelectorAll('[data-roof]').forEach(tr => tr.onclick = () => { const i = S.model.roofs.findIndex(b => b.name === tr.dataset.roof); if (i >= 0) { S.sel = { t: 'roof', i }; setTab('props'); update(); } });
   el.querySelectorAll('[data-col]').forEach(tr => tr.onclick = () => { const i = S.model.columns.findIndex(b => b.id === tr.dataset.col); if (i >= 0) { S.sel = { t: 'col', i }; update(); } });
 }
 
@@ -723,6 +785,8 @@ const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</
 <li><b>เลือกหลายรายการ</b>: Shift+คลิก (หรือ Ctrl+คลิก) เพิ่ม/เอาออกทีละชิ้น, Shift+ลากกรอบ: ลากไปทางขวา = เลือกเฉพาะที่อยู่ในกรอบทั้งชิ้น ลากไปทางซ้าย = แตะกรอบก็เลือก, Ctrl+A เลือกทั้งหมด แล้วแก้กลุ่ม/ขนาดคาน ผนัง ขนาดเสา ความหนาพื้น หรือลบพร้อมกันในแท็บ “รายการที่เลือก” ในคานเดี่ยวมีปุ่มเลือกทุกคานกลุ่มเดียวกัน/ขนาดเดียวกัน</li>
 <li><b>ลากย้าย</b> (เครื่องมือ “เลือก”): ลากเสาเพื่อย้าย, ลากปลายคานเพื่อยืด/หดคาน (คานนอนเลื่อนแนว x คานตั้งเลื่อนแนว y) ตำแหน่งจะ snap เข้ากริด/ปลายคาน/เสา คานที่เลือกมีจุดจับสีขาวที่ปลาย ลากได้แม้อยู่ใต้เสา ตรงมุมที่คานชนกันจะเลือกคานตามทิศที่ลาก กด Esc ระหว่างลากเพื่อยกเลิก ย้อนกลับได้ด้วย Ctrl+Z<br><small>ย้ายเฉพาะชิ้นที่ลาก คาน/เสาที่ต่ออยู่ไม่ขยับตาม</small></li>
 <li><b>ใส่แรงเอง</b>: เลือกคาน แล้วกด “+ แรงจุด P” หรือ “+ แรงแผ่บางช่วง w” ในแท็บ “รายการที่เลือก” ระยะวัดจากปลายซ้าย/ปลายบนของคาน ; เลือกเสาแล้วกรอก “แรงที่ใส่เองลงหัวเสา P” ; ค่าบวก = กดลง ค่าลบ = ยกขึ้น แสดงเป็นสีน้ำเงินในผัง</li>
+<li><b>หลังคา</b>: ไปที่ชั้นที่มีคานรับหลังคา กด <b>+ หลังคา</b> แล้วคลิกมุมสองมุมบนแนวคาน เลือกทรง (จั่ว ปั้นหยา เพิงหมาแหงน) ความลาด ชายคา และวัสดุมุงที่แท็บ “รายการที่เลือก” น้ำหนักจะลงคานให้เอง ถ้าเคยใส่น้ำหนักหลังคาเป็นพื้นหรือน้ำหนักเพิ่มไว้แล้ว ให้เลือก “ไม่คิด (แสดงรูปอย่างเดียว)” หรือลบของเดิมออก</li>
+<li><b>3 มิติ</b>: กดปุ่ม <b>3 มิติ</b> ดูทั้งอาคาร ลาก = หมุน, Shift+ลาก = เลื่อน, ลูกกลิ้ง = ซูม, คลิกชิ้นงานเพื่อแก้ค่า เลื่อน “แยกชั้น” เพื่อดูทีละชั้น และ “บันทึกภาพ” เป็น PNG ; ชั้นที่ไม่ได้กรอกความสูงจะวาดสูง 3 ม. (ชั้นล่างสุด 1 ม.)</li>
 <li>ดูผลที่แท็บ “ผลลัพธ์” คลิกคานเพื่อดูแผนภาพ M, V</li>
 <li><b>หลายชั้น</b>: แท็บชั้นเหนือผัง (ดับเบิลคลิกเปลี่ยนชื่อ) “+ ชั้นใหม่” คัดลอกเสาจากชั้นบนสุด “⧉ คัดลอกชั้นนี้” คัดลอกทั้งชั้น ; ความสูงชั้นและการเลื่อน/ลบชั้นอยู่ในแท็บข้อมูลทั่วไป ; เสาต่อกันด้วยตำแหน่ง เสาชั้นบนที่ไม่มีเสารองรับเป็นแรงจุดลงคาน (ลูกศรสีส้ม)</li>
 <li>กด <b>ข้อมูลโครงการ</b> เปิดหน้าเต็มจอ กรอกชื่อโครงการ เจ้าของ สถานที่ วิศวกร วันที่ fc' เหล็กเสริม มาตรฐานอ้างอิง และเลือกรายการ Loading Condition ที่จะแสดงในรายการคำนวณ (Esc = ปิด)</li>
@@ -730,17 +794,18 @@ const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</
 <h3>หลักการคำนวณ</h3><ul>
 <li>พื้นสำเร็จรูป: คานที่รับปลายแผ่นแต่ละข้างได้ w·L/2 คานที่ขนานทิศพาดไม่ได้รับ</li>
 <li>พื้นหล่อในที่สองทาง: ด้านสั้น w·lx/3 ด้านยาว (w·lx/3)(3−m²)/2 ; ly/lx ≥ 2 ทางเดียว w·L/2<br><small>ค่านี้คือน้ำหนักแผ่สม่ำเสมอเทียบเท่าที่ให้ M เท่ากับน้ำหนักสามเหลี่ยม/สี่เหลี่ยมคางหมูจริง โปรแกรมใช้ค่าเดียวกันคิด V และแรงลงเสาด้วย (เหมือนการคิดมือ) จึงได้แรงรวมมากกว่าน้ำหนักพื้นจริง เช่น พื้นจัตุรัส +33% เป็นค่าเผื่อด้านปลอดภัย</small></li>
+<li>หลังคา: w = (วัสดุมุง + โครง)/cosθ + LL ; จั่วและเพิงหมาแหงนลงคานที่ขนานสันตามความกว้างรับน้ำหนักรวมชายคา ; ปั้นหยาลงคาน 4 ด้านด้วยสูตรเดียวกับพื้นสองทาง + ชายคา</li>
 <li>ทุกคาน = น้ำหนักตัวคาน + ผนัง (ปิดได้เป็นรายคาน)</li>
 <li>คานแนวเดียวกันที่ต่อชนกัน = คานต่อเนื่อง; คานที่ปลาย/กลางวางบนคานอื่นโดยไม่มีเสา ถือว่าวางบนคานนั้น (คำนวณก่อน แล้วส่งปฏิกิริยาเป็นแรงจุด)</li>
 <li>จุดรองรับของแนวคาน = เสาบนแนวนั้น หรือจุดที่คานนั้นวางบนคานอื่น</li></ul>
-<h3>ปุ่มลัด</h3><p><code>V</code> เลือก <code>B</code> คาน <code>C</code> เสา <code>S</code> พื้น <code>Esc</code> ยกเลิก <code>Delete</code> ลบ <code>Ctrl+Z</code> ย้อนกลับ <code>Ctrl+Y</code> / <code>Ctrl+Shift+Z</code> ทำซ้ำ ลูกกลิ้งเมาส์ = ซูม ลากพื้นหลัง = เลื่อนผัง</p>
+<h3>ปุ่มลัด</h3><p><code>V</code> เลือก <code>B</code> คาน <code>C</code> เสา <code>S</code> พื้น <code>R</code> หลังคา <code>3</code> 3 มิติ <code>Esc</code> ยกเลิก <code>Delete</code> ลบ <code>Ctrl+Z</code> ย้อนกลับ <code>Ctrl+Y</code> / <code>Ctrl+Shift+Z</code> ทำซ้ำ ลูกกลิ้งเมาส์ = ซูม ลากพื้นหลัง = เลื่อนผัง</p>
 <h3>ข้อจำกัดรุ่นนี้</h3><ul><li>เสาต่อกันระหว่างชั้นด้วยตำแหน่ง (x, y) ตรงกัน ไม่ใช้รหัส</li><li>ไม่สลับ LL, ไม่คิดแรงบิด/การทรุด/ความแข็งของเสา</li><li>ข้อมูลเก็บในเครื่อง (บันทึกอัตโนมัติใน browser) ใช้ปุ่ม “บันทึก .json” เพื่อเก็บไฟล์</li></ul></div>`;
 
 function update() {
   S.bres = E.analyzeBuilding(S.bld); S.res = S.bres.levels[S.lv];
-  draw(); renderLevels(); renderGeneral(); renderProps(); renderResults(); renderProject();
+  draw(); renderLevels(); draw3d(); renderGeneral(); renderProps(); renderResults(); renderProject();
   $('#tab-help').innerHTML = HELP + `<p class="note">PlanBeam เวอร์ชัน ${VER.version} (อัปเดต ${VER.date}) · ดูประวัติการปรับปรุงใน CHANGELOG.md</p>`;
-  const hints = { select: 'คลิกเพื่อเลือก · ลากเสาหรือปลายคานเพื่อย้าย · Shift+คลิก/Shift+ลากกรอบ = เลือกหลายรายการ · ลากพื้นหลังเพื่อเลื่อน · ลูกกลิ้ง = ซูม', beam: S.draft ? 'คลิกจุดจบของคาน (Esc ยกเลิก)' : 'คลิกจุดเริ่มต้นของคาน', column: 'คลิกตำแหน่งเสา', slab: S.draft ? 'คลิกมุมตรงข้ามของพื้น' : 'คลิกมุมแรกของพื้น' };
+  const hints = { select: 'คลิกเพื่อเลือก · ลากเสาหรือปลายคานเพื่อย้าย · Shift+คลิก/Shift+ลากกรอบ = เลือกหลายรายการ · ลากพื้นหลังเพื่อเลื่อน · ลูกกลิ้ง = ซูม', beam: S.draft ? 'คลิกจุดจบของคาน (Esc ยกเลิก)' : 'คลิกจุดเริ่มต้นของคาน', column: 'คลิกตำแหน่งเสา', slab: S.draft ? 'คลิกมุมตรงข้ามของพื้น' : 'คลิกมุมแรกของพื้น', roof: S.draft ? 'คลิกมุมตรงข้ามของหลังคา' : 'คลิกมุมแรกของหลังคา บนแนวศูนย์กลางคานที่รับ (ชายคายื่นเพิ่มให้เอง)' };
   const hint = $('#hint'); hint.dataset.base = hints[S.tool]; if (!hint.classList.contains('flash')) hint.textContent = hints[S.tool];
   document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === S.tool));
   $('#btnUndo').disabled = !S.hist.length; $('#btnRedo').disabled = !S.redo.length;
@@ -750,7 +815,7 @@ function setTab(t) {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   document.querySelectorAll('.tabc').forEach(c => c.hidden = c.id !== 'tab-' + t);
 }
-function setTool(t) { S.tool = t; S.draft = null; update(); }
+function setTool(t) { if (t !== 'select') close3d(); S.tool = t; S.draft = null; update(); }
 function delSel() {
   const items = selItems(); if (!items.length) return;
   if (items.length > 1 && !confirm(`ลบ ${items.length} รายการที่เลือก? (ย้อนกลับได้ด้วย Ctrl+Z)`)) return;
@@ -857,6 +922,13 @@ function onClick(e) {
     snapshot(); const lx = Math.abs(p[0] - a[0]), ly = Math.abs(p[1] - a[1]);
     S.model.slabs.push({ name: nextId('G', S.model.slabs, 'name'), type: 'precast', dir: lx <= ly ? 'X' : 'Y', x1: a[0], y1: a[1], x2: p[0], y2: p[1] });
     S.sel = { t: 'slab', i: S.model.slabs.length - 1 }; S.draft = null; setTab('props'); commit();
+  } else if (S.tool === 'roof') {
+    if (!S.draft) { S.draft = { t: 'roof', p }; update(); return; }
+    const a = S.draft.p, lx = Math.abs(p[0] - a[0]), ly = Math.abs(p[1] - a[1]); if (lx < 0.1 || ly < 0.1) { S.draft = null; update(); return; }
+    const last = S.model.roofs[S.model.roofs.length - 1], keep = {};   // ใช้ความลาด ชายคา และน้ำหนักเดียวกับผืนล่าสุด
+    if (last) ['type', 'slope', 'oh', 'cover', 'coverK', 'frame', 'LL', 'load', 'support'].forEach(k => { if (last[k] !== undefined) keep[k] = last[k]; });
+    snapshot(); S.model.roofs.push(Object.assign({ type: 'gable', support: 'ends', load: true, flip: false }, E.ROOF_DEF, keep, { name: nextId('RF', S.model.roofs, 'name'), ridge: lx >= ly ? 'X' : 'Y', x1: a[0], y1: a[1], x2: p[0], y2: p[1] }));
+    S.sel = { t: 'roof', i: S.model.roofs.length - 1 }; S.draft = null; S.tool = 'select'; setTab('props'); commit();
   }
 }
 /* รายการที่โดนกรอบเลือก: ลากไปขวา (window) = ต้องอยู่ในกรอบทั้งชิ้น ; ลากไปซ้าย (crossing) = แตะกรอบก็เลือก */
@@ -869,6 +941,7 @@ function boxHits(b) {
   m.beams.forEach((o, i) => { if (hit(o.x1, o.y1, o.x2, o.y2)) out.push({ t: 'beam', i }); });
   m.columns.forEach((o, i) => { if (inside(o.x, o.y, o.x, o.y)) out.push({ t: 'col', i }); });
   m.slabs.forEach((o, i) => { if (hit(o.x1, o.y1, o.x2, o.y2)) out.push({ t: 'slab', i }); });
+  m.roofs.forEach((o, i) => { if (hit(o.x1, o.y1, o.x2, o.y2)) out.push({ t: 'roof', i }); });
   return out;
 }
 /* ---------- ลากย้ายเสา / ปลายคาน ---------- */
@@ -1002,7 +1075,7 @@ function wire() {
     rd.readAsText(f); e.target.value = '';
   };
   $('#btnCsv').onclick = exportCsv;
-  $('#btnReport').onclick = openReport;
+  $('#btnReport').onclick = openReport; wire3d();
   $('#btnProject').onclick = openProject;
   $('#ppClose').onclick = $('#ppClose2').onclick = closeProject;
   $('#ppReport').onclick = openReport;
@@ -1021,21 +1094,51 @@ function wire() {
     if ((e.ctrlKey || e.metaKey) && k === 'a') { e.preventDefault(); selectAll(); setTab('props'); update(); }
     else if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
     else if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); }
+    else if (k === 'escape' && !$('#v3').hidden) close3d();
     else if (k === 'escape' && S.box) { S.box = null; draw(); }
     else if (k === 'escape' && S.drag) { const d = S.drag; S.drag = null; if (d.moved) { undo(); S.redo.pop(); $('#btnRedo').disabled = !S.redo.length; } }
     else if (k === 'escape') { S.draft = null; if (S.tool !== 'select') setTool('select'); else { S.sel = null; update(); } }
     else if (k === 'delete' || k === 'backspace') delSel();
     else if (mod || e.altKey) return;   // Ctrl+C, Ctrl+V ฯลฯ ไม่ใช่ปุ่มเลือกเครื่องมือ
-    else if (k === 'v') setTool('select'); else if (k === 'b') setTool('beam'); else if (k === 'c') setTool('column'); else if (k === 's') setTool('slab');
+    else if (k === 'v') setTool('select'); else if (k === 'b') setTool('beam'); else if (k === 'c') setTool('column'); else if (k === 's') setTool('slab'); else if (k === 'r') setTool('roof'); else if (e.code === 'Digit3' || k === '3') toggle3d();
   });
 }
 function fit() {
+  if (V3 && !$('#v3').hidden) V3.fit();
   const svg = $('#svg'); S.view = fitView(svg.clientWidth || 800, svg.clientHeight || 600); draw();
+}
+/* ---------- 3 มิติ ---------- */
+let V3 = null;
+const V3_VIEW = { iso: [0.6, 0.45], front: [0, 0.02], side: [Math.PI / 2, 0.02], top: [0, 1.5707] };
+function draw3d() {
+  if (!V3 || $('#v3').hidden) return; const on = id => $('#' + id).checked;
+  $('#v3').style.top = $('#levels').offsetHeight + 'px';
+  V3.set(PlanView3D.build(S.bld, { only: on('v3only') ? S.lv : null, gap: on('v3only') ? 0 : +$('#v3gap').value, roof: on('v3roof'), clear: on('v3clear'), slab: on('v3slab'), wall: on('v3wall'), beamColor, isSel: (lv, t, i) => lv === S.lv && isSel(t, i) }), on('v3text'));
+}
+function pick3d(h, add) {
+  if (!h) { if (!add) { S.sel = null; update(); } return; }
+  if (h.lv !== S.lv) { S.lv = h.lv; S.sel = null; S.draft = null; persist(); }
+  selectHit({ t: h.t, i: h.i }, add);
+}
+function toggle3d() {
+  if (!$('#v3').hidden) { close3d(); return; }
+  const first = !V3; if (first) V3 = PlanView3D.create($('#v3c'), $('#v3t'), pick3d);
+  if (!V3) { alert('เบราว์เซอร์นี้เปิดภาพ 3 มิติไม่ได้ (ไม่มี WebGL) ผัง 2 มิติและการคำนวณยังใช้ได้ตามปกติ'); return; }
+  S.draft = null; S.tool = 'select'; $('#v3').hidden = false; $('#btn3d').classList.add('on'); update(); if (first) V3.view(...V3_VIEW.iso); else V3.fit();
+}
+function close3d() { if ($('#v3').hidden) return; $('#v3').hidden = true; $('#btn3d').classList.remove('on'); draw(); }
+function wire3d() {
+  $('#btn3d').onclick = toggle3d; $('#v3close').onclick = close3d;
+  document.querySelectorAll('#v3bar [data-view]').forEach(b => { b.onclick = () => V3.view(...V3_VIEW[b.dataset.view]); });
+  ['v3roof', 'v3clear', 'v3slab', 'v3wall', 'v3text'].forEach(id => { $('#' + id).onchange = e => { e.target.blur(); draw3d(); }; });
+  $('#v3only').onchange = e => { e.target.blur(); draw3d(); V3.fit(); }; $('#v3gap').oninput = () => { draw3d(); V3.fit(); }; $('#v3gap').onchange = e => e.target.blur();
+  $('#v3png').onclick = () => V3.png().toBlob(b => download((S.model.meta.name || 'planbeam') + '-3D.png', b, 'image/png'));
+  if (window.ResizeObserver) new ResizeObserver(() => { if (V3 && !$('#v3').hidden) V3.ask(); }).observe($('#v3'));
 }
 function fitView(w, h, maxS = 120) {   // มุมมองที่ให้ทั้งแบบพอดีกรอบ w×h (px)
   const m = S.model, xs = [], ys = [];
   m.beams.forEach(b => { xs.push(b.x1, b.x2); ys.push(b.y1, b.y2); }); m.columns.forEach(c => { xs.push(c.x); ys.push(c.y); });
-  m.slabs.forEach(s => { xs.push(s.x1, s.x2); ys.push(s.y1, s.y2); }); m.grid.x.forEach(g => xs.push(g.v)); m.grid.y.forEach(g => ys.push(g.v));
+  m.slabs.concat(m.roofs.map(q => { const a = E.roofShape(q).faces.flat(), X = a.map(p => p[0]), Y = a.map(p => p[1]); return { x1: Math.min(...X), x2: Math.max(...X), y1: Math.min(...Y), y2: Math.max(...Y) }; })).forEach(s => { xs.push(s.x1, s.x2); ys.push(s.y1, s.y2); }); m.grid.x.forEach(g => xs.push(g.v)); m.grid.y.forEach(g => ys.push(g.v));
   if (!xs.length) return { s: 60, ox: 80, oy: 80 };
   const x0 = Math.min(...xs) - 1.5, x1 = Math.max(...xs) + 2.5, y0 = Math.min(...ys) - 1.5, y1 = Math.max(...ys) + 1.5;
   const s = Math.max(10, Math.min(maxS, (w - 20) / (x1 - x0), (h - 40) / (y1 - y0)));
@@ -1063,6 +1166,7 @@ function exportCsv() {
     if (r.ext.length) r.ext.forEach(e => L.push(row([`เสาชั้นบน ${e.src.col.id} ตั้งบนคาน`, e.x, e.y, '', n(e.P), '', '', ''])));
     if (r.userLoads.length) { L.push(row(['แรงที่ใส่เองบนคาน']), row(['คาน', 'ชนิด', 'ขนาด (กก. หรือ กก./ม.)', 'จาก (ม.)', 'ถึง (ม.)', 'รวม (กก.)', 'หมายเหตุ']));
       r.userLoads.forEach(q => L.push(row([q.beam, q.type, q.v, n(q.a, 2), q.type === 'w' ? n(q.b, 2) : '', n(q.total), q.note]))); }
+    if (r.roofs.length) { L.push(row(['น้ำหนักจากหลังคา']), row(['หลังคา', 'ทรง', 'ลาด (องศา)', 'w (กก./ตร.ม. ราบ)', 'ลงคาน (กก./ม.)', 'รวมลงคาน (กก.)'])); r.roofs.forEach(q => L.push(row([q.roof.name, RTYPE[q.roof.type], q.roof.slope, n(q.w, 1), roofEdgeTxt(q), n(q.assigned)]))); }
     L.push(row(['กลุ่มคาน (envelope)']), row(['กลุ่ม', 'M+ (กก.·ม.)', 'M- (กก.·ม.)', 'V (กก.)', 'คานในกลุ่ม']));
     Object.values(r.groups).forEach(g => L.push(row([g.name, n(g.mp), n(g.mn), n(g.v), g.members.join(' ')])));
     L.push(row(['รายคาน']), row(['คาน', 'กลุ่ม', 'แนวคานต่อเนื่อง', 'ยาว (ม.)', 'w สูงสุด (กก./ม.)', 'M+', 'M-', 'V']));
@@ -1168,6 +1272,9 @@ function openReport() {
     h += `<tr>${td(esc(s.slab.name), 'l')}${td(s.slab.type === 'precast' ? `สำเร็จรูป (${s.slab.dir})` : 'หล่อในที่', 'l')}${td(`${n(s.lx, 2)} × ${n(s.ly, 2)}`)}${td(s.customDL ? '-' : n(s.t * 100, 1))}${td(n(s.DL) + (s.customDL ? '*' : ''))}${td(n(s.LL))}${td(n(s.w))}${td(esc(s.kind) + '<br>' + ed, 'l small')}${td(n(s.assigned))}</tr>`;
   });
   h += `</table><p class="small">DL, LL, w หน่วย กก./ตร.ม. ; * = DL กำหนดเอง</p>`;
+  if (r.roofs.length) h += `<h3>น้ำหนักจากหลังคา</h3><table><thead><tr><th>หลังคา</th><th>ทรง</th><th>กว้าง × ยาว (ม.)</th><th>ลาด</th><th>ชายคา (ม.)</th><th class="l">w (กก./ตร.ม. พื้นที่ราบ)</th><th class="l">การถ่ายน้ำหนักลงคาน (กก./ม.)</th><th>รวมลงคาน (กก.)</th></tr></thead>${r.roofs.map(q => { const f = q.roof;
+    return `<tr>${td(esc(f.name), 'l')}${td(RTYPE[f.type], 'l')}${td(`${n(q.geom.B, 2)} × ${n(q.geom.L, 2)}`)}${td(n(f.slope, 1) + '°')}${td(n(f.oh, 2))}${td(`(${n(f.cover)} + ${n(f.frame)})/cosθ + ${n(f.LL)} = <b>${n(q.w, 1)}</b>`, 'l small')}${td(esc(q.kind) + '<br>' + esc(roofEdgeTxt(q)), 'l small')}${td(n(q.assigned))}</tr>`; }).join('')}</table>
+    <p class="small">วัสดุมุงและโครงหลังคาคิดตามพื้นที่ลาดเอียง (หาร cosθ) LL คิดตามพื้นที่ราบ ; จั่วและเพิงหมาแหงน: คานที่ขนานสันรับ w × ความกว้างรับน้ำหนัก (รวมชายคา) × (ความยาวรวมชายคาปลาย / ความยาวคาน) ; ปั้นหยา: ด้านสั้น w·S/3 ด้านยาว (w·S/3)(3−m²)/2 + ชายคา w·oh·(L+oh)/L ; ไม่คิดแรงลมและแรงถีบด้านข้าง</p>`;
   // 4. น้ำหนักบนคาน
   h += `<h2>4. น้ำหนักแผ่บนคาน (ไม่รวมพื้น)</h2><table><thead><tr><th>คาน</th><th>กลุ่ม</th><th>b×h (ม.)</th><th>ยาว (ม.)</th><th>ตัวคาน</th><th>ผนัง</th><th>เพิ่ม</th><th>รวม (กก./ม.)</th></tr></thead>`;
   r.beams.forEach(b => { h += `<tr>${td(esc(b.id), 'l')}${td(esc(b.group))}${td(`${n(b.bw, 2)}×${n(b.bh, 2)}`)}${td(n(b.s1 - b.s0, 2))}${td(n(b.wBeam))}${td(n(b.wWall))}${td(n(b.wExtra))}${td('<b>' + n(b.wSelf) + '</b>')}</tr>`; });
@@ -1186,7 +1293,7 @@ function openReport() {
     h += `<p class="small">จุดรองรับ: ${sup}</p>`;
     const pcs = u => ln.pieces.filter(pc => !!pc.user === u).map(pc => `${esc(pc.src)} ${n(pc.s0, 2)}–${n(pc.s1, 2)}: ${n(pc.w)}`).join(' ; '), pieces = pcs(false), uPieces = pcs(true);
     if (uPieces) h += `<p class="small">แรงแผ่ที่ใส่เอง (กก./ม.): ${uPieces}</p>`;
-    if (pieces) h += `<p class="small">น้ำหนักจากพื้น (กก./ม.): ${pieces}</p>`;
+    if (pieces) h += `<p class="small">น้ำหนักจากพื้น${r.roofs.length ? '/หลังคา' : ''} (กก./ม.): ${pieces}</p>`;
     if (ln.points.length) h += `<p class="small">แรงจุด (จากคานที่วางบนแนวนี้ / เสาชั้นบน / ใส่เอง): ${ln.points.map(pt => `${n(pt.P)} กก. @${n(pt.s, 2)} (${pt.user ? '' : 'จาก'}${lineRef(pt.from)})`).join(' ; ')}</p>`;
     h += `<div class="cols"><div>${diagramSvg(ln)}</div><div><table><tr><th>ช่วง (ม.)</th><th>w (กก./ม.)</th></tr>`;
     ln.sol.elems.forEach(el => { h += `<tr>${td(`${n(el.x0, 2)}–${n(el.x1, 2)}`)}${td(n(el.w))}</tr>`; });
@@ -1214,8 +1321,8 @@ function openReport() {
   if (r.ext.length) h += `<p class="small">เสาชั้นบนที่ตั้งบนคานชั้นนี้ (คิดเป็นแรงจุดบนคาน): ${r.ext.map(e => `${esc(e.src.col.id)} @(${n(e.x, 2)}, ${n(e.y, 2)}) = ${n(e.P)} กก.`).join(' ; ')}</p>`;
   // 8. ตรวจสอบ
   const diff = r.totalReact - r.totalExternal;
-  h += `<h2>8. ตรวจสอบ</h2><p>น้ำหนักทั้งหมด (คาน + พื้นที่ส่งลงคาน${r.userLoads.length ? ' + แรงที่ใส่เองบนคาน' : ''}) = ${n(r.totalExternal)} กก. ; แรงที่เสารวม = ${n(r.totalReact)} กก. ; ผลต่าง = ${n(diff, 1)} กก. ${r.lost > 0.5 ? '<b class="neg">น้ำหนักพื้นไม่ครบ</b>' : Math.abs(diff) <= 0.5 ? '<b class="okt">สมดุล</b>' : '<b class="neg">ไม่สมดุล</b>'}</p>`;
-  if (r.lost > 0.5) h += `<p style="color:#c00"><b>น้ำหนักพื้นหาย ${n(r.lost)} กก.</b> ขอบพื้นไม่มีคานรับ จึงไม่อยู่ในผลรวมข้างบน แรงในคานและเสาน้อยกว่าจริง ต้องใส่คานก่อนนำผลไปใช้</p>`;
+  h += `<h2>8. ตรวจสอบ</h2><p>น้ำหนักทั้งหมด (คาน + พื้นที่ส่งลงคาน${r.roofs.some(q => q.assigned) ? ' + หลังคา' : ''}${r.userLoads.length ? ' + แรงที่ใส่เองบนคาน' : ''}) = ${n(r.totalExternal)} กก. ; แรงที่เสารวม = ${n(r.totalReact)} กก. ; ผลต่าง = ${n(diff, 1)} กก. ${r.lost > 0.5 ? `<b class="neg">น้ำหนัก${E.lostWhat(r)}ไม่ครบ</b>` : Math.abs(diff) <= 0.5 ? '<b class="okt">สมดุล</b>' : '<b class="neg">ไม่สมดุล</b>'}</p>`;
+  if (r.lost > 0.5) h += `<p style="color:#c00"><b>น้ำหนัก${E.lostWhat(r)}หาย ${n(r.lost)} กก.</b> ขอบ${E.lostWhat(r)}ไม่มีคานรับ จึงไม่อยู่ในผลรวมข้างบน แรงในคานและเสาน้อยกว่าจริง ต้องใส่คานก่อนนำผลไปใช้</p>`;
   h += r.warnings.length ? `<p><b>ข้อสังเกต/คำเตือน</b></p><ul class="small">${r.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : '<p class="small">ไม่มีคำเตือน</p>';
   h += '</section>';
   }
@@ -1229,7 +1336,7 @@ function openReport() {
         const onBeam = w.at.slice(i + 1).some(Boolean) && B.levels[i].ext.some(e => E.near(e.x, w.x) && E.near(e.y, w.y)); return td(onBeam ? '<span class="small">ลงคาน</span>' : '-'); }).join('')}${td(w.base != null ? '<b>' + n(w.base) + '</b>' : '-')}${td(w.base != null ? n(w.base / 1000, 2) : '-')}</tr>`; });
     h += `<tr><td class="l" colspan="${2 + LVs.length}"><b>รวมแรงลงฐานราก</b></td>${td('<b>' + n(B.footing) + '</b>')}${td('<b>' + n(B.footing / 1000, 2) + '</b>')}</tr></table>
       <p class="small">ค่าในแต่ละชั้นคือ N ของเสาช่วงใต้พื้นชั้นนั้น (แรงจากคานชั้นนั้น + จากเสาชั้นบน + น้ำหนักตัวเสาช่วงนั้น) ใช้ออกแบบเสาแต่ละช่วง ; คอลัมน์ “ลงฐานราก” = N ของเสาชั้นล่างสุด (เสาตอม่อ) ใช้ออกแบบฐานราก ; “ลงคาน” = เสาตั้งบนคานชั้นนั้น (แรงไปรวมในเสาที่รับคาน)</p>
-      <p>ตรวจสมดุลทั้งอาคาร: น้ำหนักทุกชั้นรวมน้ำหนักเสา = ${n(B.total)} กก. ; แรงลงฐานรากรวม = ${n(B.footing)} กก. ; ${B.lost > 0.5 ? '<b class="neg">น้ำหนักพื้นไม่ครบ</b>' : Math.abs(B.total - B.footing) <= 0.5 ? '<b class="okt">สมดุล</b>' : '<b class="neg">ไม่สมดุล</b>'}</p>
+      <p>ตรวจสมดุลทั้งอาคาร: น้ำหนักทุกชั้นรวมน้ำหนักเสา = ${n(B.total)} กก. ; แรงลงฐานรากรวม = ${n(B.footing)} กก. ; ${B.lost > 0.5 ? '<b class="neg">น้ำหนักพื้น/หลังคาไม่ครบ</b>' : Math.abs(B.total - B.footing) <= 0.5 ? '<b class="okt">สมดุล</b>' : '<b class="neg">ไม่สมดุล</b>'}</p>
       ${B.warnings.length ? `<ul class="small">${B.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}</section>`;
   }
   const css = `@page{size:A4;margin:14mm 12mm}*{box-sizing:border-box}body{font:12px/1.45 Tahoma,"Noto Sans Thai","Sarabun",sans-serif;color:#111;margin:0 auto;max-width:186mm;padding:8px}

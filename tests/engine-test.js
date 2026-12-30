@@ -341,5 +341,53 @@ const G = (r, name) => r.groups[name];
   ok('แรงหัวเสา: อาคารสมดุล', rb.warnings.length === 0 && Math.abs(rb.footing - rb.total) < 1e-6);
 }
 
+// 25) หลังคา: รูปทรงและน้ำหนักลงคาน
+{
+  const bm = (id, x1, y1, x2, y2) => ({ id, group: '-', x1, y1, x2, y2, b: 0.2, h: 0.4, wall: false });
+  const base = roofs => E.normalizeModel({ loads: { concrete: 0 }, columns: [[0, 0], [8, 0], [0, 6], [8, 6]].map(([x, y], i) => ({ id: 'C' + i, x, y })),
+    beams: [bm('T', 0, 0, 8, 0), bm('D', 0, 6, 8, 6), bm('Lf', 0, 0, 0, 6), bm('Rt', 8, 0, 8, 6)], roofs }).model;
+  const rf = o => Object.assign({ name: 'RF1', type: 'gable', x1: 0, y1: 0, x2: 8, y2: 6, ridge: 'X', slope: 30, oh: 0.5, cover: 50, frame: 20, LL: 50 }, o);
+  const q = 70 / Math.cos(Math.PI / 6) + 50, W = (r, id) => r.beams.find(b => b.id === id).wMax;
+  let r = E.analyze(base([rf()]));
+  eq('จั่ว: ลงคานชายคา = q(B/2+oh)(L+2oh)/L', W(r, 'T'), q * 3.5 * 9 / 8, 1e-6); eq('จั่ว: คานปลายจั่วไม่รับ', W(r, 'Lf'), 0, 1e-9);
+  eq('จั่ว: รวม = q × พื้นที่ราบรวมชายคา', r.totalExternal, q * 9 * 7, 1e-6); eq('จั่ว: ลงเสาครบ', r.totalReact, q * 63, 1e-6); eq('จั่ว: สูง = B/2·tan30', r.roofs[0].rise, 3 * Math.tan(Math.PI / 6), 1e-9);
+  r = E.analyze(base([rf({ type: 'shed', ridge: 'Y', oh: 0 })]));
+  eq('เพิงหมาแหงน: ลงคานซ้ายขวา q·B/2', W(r, 'Lf'), q * 4, 1e-6); eq('เพิงหมาแหงน: รวม', r.totalExternal, q * 48, 1e-6); eq('เพิงหมาแหงน: สูง = B·tan', r.roofs[0].rise, 8 * Math.tan(Math.PI / 6), 1e-9);
+  r = E.analyze(base([rf({ type: 'hip', oh: 0 })]));
+  eq('ปั้นหยา: ด้านสั้น qS/3', W(r, 'Lf'), q * 2, 1e-6); eq('ปั้นหยา: ด้านยาว (qS/3)(3−m²)/2', W(r, 'T'), q * 2 * (3 - 0.5625) / 2, 1e-6);
+  const r5 = E.analyze(base([rf({ type: 'hip' })]));
+  eq('ปั้นหยา: ชายคารวม = q × พื้นที่ชายคา', r5.totalExternal - r.totalExternal, q * (9 * 7 - 48), 1e-6);
+  const mid = base([rf({ support: 'all', oh: 0 })]); mid.beams.push(bm('M', 0, 2, 8, 2));
+  r = E.analyze(mid); eq('ลงทุกคาน: คานกลางรับครึ่งช่วงสองข้าง', W(r, 'M'), q * 3, 1e-6); eq('ลงทุกคาน: คานริมล่าง', W(r, 'D'), q * 2, 1e-6); eq('ลงทุกคาน: รวมเท่าพื้นที่', r.totalExternal, q * 48, 1e-6);
+  const no = base([rf()]); no.beams = no.beams.filter(b => b.id !== 'D');
+  r = E.analyze(no); eq('ไม่มีคานรับชายคา: นับแรงที่หาย', r.lost, q * 31.5, 1e-6); ok('ไม่มีคานรับชายคา: เตือน', r.warnings.some(w => /หลังคา RF1.*หายไป/.test(w)));
+  r = E.analyze(base([rf({ load: false })])); ok('ไม่คิดน้ำหนัก: ไม่มีแรงและไม่เตือน', r.totalExternal === 0 && !r.lost && !r.warnings.length);
+  const dup = base([rf(), rf({ name: 'RF2', x1: 4 })]); dup.slabs = [{ name: 'S1', type: 'cast', x1: 0, y1: 0, x2: 8, y2: 6 }];
+  r = E.analyze(dup); ok('เตือนหลังคาซ้อนกัน และซ้อนกับพื้น', r.warnings.some(w => w.includes('RF1 กับ RF2')) && r.warnings.some(w => w.includes('อยู่เหนือพื้น S1')));
+  // พื้นที่ผิวจริงจากรูปทรงต้องตรงกับพื้นที่ที่ใช้คิดน้ำหนัก
+  const area = f => { let n = [0, 0, 0]; f.forEach((a, i) => { const b = f[(i + 1) % f.length]; n[0] += a[1] * b[2] - a[2] * b[1]; n[1] += a[2] * b[0] - a[0] * b[2]; n[2] += a[0] * b[1] - a[1] * b[0]; }); return Math.hypot(...n) / 2; };
+  ['gable', 'hip', 'shed'].forEach(type => ['X', 'Y'].forEach(ridge => { const m = base([rf({ type, ridge })]), i = E.analyze(m).roofs[0];
+    eq(`${type} ${ridge}: พื้นที่ผิวลาดตรงกับรูป`, E.roofShape(m.roofs[0]).faces.reduce((t, f) => t + area(f), 0), i.areaSlope, 1e-6); }));
+  // จั่วปีกชนชายคาหลังคาหลัก
+  const wing = base([rf(), rf({ name: 'RF2', x1: 0, x2: 4, y1: 6, y2: 9, ridge: 'Y' })]), g = E.roofShape(wing.roofs[1], wing.roofs).geom;
+  ok('ปีกชนชายคา: ปลายที่ชนไม่มีชายคา', g.ends[0].joined && g.ends[0].oh === 0 && !g.ends[1].joined && g.ends[1].oh === 0.5); eq('ปีกชนชายคา: ยืดถึงแนวตะเข้ราง', g.ends[0].ext, 2, 1e-9);
+  const nb = E.normalizeBuilding({ levels: [{ beams: [], roofs: [{ x1: 0, y1: 0, x2: 4, y2: 4, slope: 'x', type: '?' }, { x1: 0, y1: 0, x2: 0, y2: 4 }] }] });
+  ok('อ่านไฟล์: หลังคาค่าผิดใช้ค่าตั้งต้น ตัดขนาดศูนย์', nb.building.levels[0].roofs.length === 1 && nb.building.levels[0].roofs[0].slope === 30 && nb.building.levels[0].roofs[0].type === 'gable' && nb.notes.length === 2);
+}
+
+// 26) ภาพ 3 มิติ: ตำแหน่ง ระดับ และการเลือกชิ้นงาน
+{
+  const V = require('../js/view3d.js'), b = E.normalizeBuilding(JSON.parse(JSON.stringify(require('../examples/two-storey-house.json')))).building;
+  const f0 = E.analyzeBuilding(b); eq('บ้าน 2 ชั้น: รูปหลังคาไม่เปลี่ยนแรงลงฐานราก', f0.footing, 126726, 1);
+  ok('3D: ระดับชั้น 1, 4, 7 ม.', V.levelZ(b).map(z => z.top).join() === '1,4,7');
+  const s = V.build(b); ok('3D: พิกัดครบไม่มี NaN', s.tris.length > 500 && s.tris.every(t => t.p.every(p => p.every(Number.isFinite)) && t.n.every(Number.isFinite)));
+  ok('3D: หลังคาสูงเหนือคานบนสุด', s.max[1] > 8.5 && V.build(b, { roof: false }).max[1] < 7.1);
+  const cam = V.fitCam(s, { yaw: 0.6, pitch: 0.45, t: [0, 0, 0], d: 1 }, 1.5), at = p => { const q = V.project(V.camera(cam, 900, 600).M, p, 900, 600); return V.pick(s, cam, q[0], q[1], 900, 600); };
+  ok('3D: คลิกหลังคาได้หลังคา', at([6, 7.08 + 1.25 * Math.tan(Math.PI / 6), 4.25]).t === 'roof'); ok('3D: ทุกจุดของแบบอยู่ในภาพ', s.tris.every(t => t.p.every(p => { const q = V.project(V.camera(cam, 900, 600).M, p, 900, 600); return q && q[0] > 0 && q[0] < 900 && q[1] > 0 && q[1] < 600; })));
+  const e = V.build(E.defaultBuilding()); ok('3D: แบบว่างไม่ล้ม', e.min.every(Number.isFinite));
+  const h = E.analyzeBuilding(E.normalizeBuilding(JSON.parse(JSON.stringify(require('../examples/roof-house.json')))).building), q = 70 / Math.cos(Math.PI / 6) + 50;
+  eq('ตัวอย่างหลังคาจั่ว: รวมลงคาน', h.levels[1].roofs[0].assigned, q * 9.2 * 7.2, 1e-6); ok('ตัวอย่างหลังคาจั่ว: สมดุล ไม่มีคำเตือน', !h.warnings.length && h.levels.every(r => !r.warnings.length) && Math.abs(h.footing - h.total) < 1e-6);
+}
+
 console.log(fail ? `FAIL engine-test: ผิด ${fail} จาก ${pass + fail}` : `OK engine-test: ผ่าน ${pass} รายการ`);
 if (fail) process.exitCode = 1;

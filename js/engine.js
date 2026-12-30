@@ -108,8 +108,12 @@
     });
   }
 
+  // น้ำหนักที่หายมาจากพื้น หลังคา หรือทั้งสอง (ใช้ในข้อความเตือน)
+  const lostWhat = r => { const f = a => (a || []).some(q => q.missing.some(e => e.lost > 0.5)); return [f(r.slabs) && 'พื้น', f(r.roofs) && 'หลังคา'].filter(Boolean).join('/') || 'พื้น'; };
+
   /* ===== หลายชั้น ===== */
   const DEF_COL = 0.2;
+  const ROOF_DEF = { slope: 30, oh: 0.6, cover: 50, frame: 20, LL: 50 };   // ค่าตั้งต้นหลังคา: กระเบื้องซีแพคโมเนีย + โครงหลังคา
   // อ่านไฟล์ทั้งอาคาร: schema 3 (levels) หรือไฟล์ชั้นเดียวรุ่นก่อน -> { building, notes }
   function normalizeBuilding(src) {
     if (!src || typeof src !== 'object' || Array.isArray(src)) throw new Error('ไม่ใช่ข้อมูลโครงการ PlanBeam');
@@ -119,29 +123,29 @@
       if (!lvSrc.length) throw new Error('ไม่พบชั้นในไฟล์');
     } else {
       if (!Array.isArray(src.beams) && !Array.isArray(src.columns) && !Array.isArray(src.slabs)) throw new Error('ไม่พบรายการคาน/เสา/พื้นในไฟล์');
-      lvSrc = [{ name: src.level && src.level.name, loads: src.loads, beams: src.beams, columns: src.columns, slabs: src.slabs }];
+      lvSrc = [{ name: src.level && src.level.name, loads: src.loads, beams: src.beams, columns: src.columns, slabs: src.slabs, roofs: src.roofs }];
     }
     const notes = []; let top = null;
     const levels = lvSrc.map((l, i) => {
       const nm = (l.name == null || String(l.name).trim() === '') ? 'ชั้น ' + (i + 1) : String(l.name);
       const r = normalizeModel({ meta: src.meta, grid: src.grid, design: src.design, level: { name: nm }, loads: l.loads,
-        beams: Array.isArray(l.beams) ? l.beams : [], columns: Array.isArray(l.columns) ? l.columns : [], slabs: Array.isArray(l.slabs) ? l.slabs : [] });
+        beams: Array.isArray(l.beams) ? l.beams : [], columns: Array.isArray(l.columns) ? l.columns : [], slabs: Array.isArray(l.slabs) ? l.slabs : [], roofs: l.roofs });
       if (!top) { top = r.model; r.notes.forEach(n => notes.push(lvSrc.length > 1 ? `[${nm}] ${n}` : n)); }
       else r.notes.forEach(n => { if (!/^(ตัดแนวกริด|fc')/.test(n)) notes.push(`[${nm}] ${n}`); });
       let height = null;
       if (l.height != null && l.height !== '') { if (Number.isFinite(+l.height) && +l.height > 0) height = +l.height; else notes.push(`[${nm}] ความสูงชั้น "${l.height}" ไม่ถูกต้อง (ไม่คิดน้ำหนักเสา)`); }
-      return { name: nm, height, loads: r.model.loads, beams: r.model.beams, columns: r.model.columns, slabs: r.model.slabs };
+      return { name: nm, height, loads: r.model.loads, beams: r.model.beams, columns: r.model.columns, slabs: r.model.slabs, roofs: r.model.roofs };
     });
     return { building: { meta: top.meta, grid: top.grid, design: top.design, levels }, notes };
   }
   function defaultBuilding() {
     const m = defaultModel();
-    return { meta: m.meta, grid: m.grid, design: m.design, levels: [{ name: 'ชั้น 1', height: null, loads: m.loads, beams: [], columns: [], slabs: [] }] };
+    return { meta: m.meta, grid: m.grid, design: m.design, levels: [{ name: 'ชั้น 1', height: null, loads: m.loads, beams: [], columns: [], slabs: [], roofs: [] }] };
   }
   // โมเดลชั้นเดียวสำหรับ analyze()
   function levelModel(b, i) {
     const L = b.levels[i];
-    return { meta: b.meta, grid: b.grid, design: b.design, level: { name: L.name, z: 0 }, loads: L.loads, beams: L.beams, columns: L.columns, slabs: L.slabs };
+    return { meta: b.meta, grid: b.grid, design: b.design, level: { name: L.name, z: 0 }, loads: L.loads, beams: L.beams, columns: L.columns, slabs: L.slabs, roofs: L.roofs || [] };
   }
   // คำนวณทั้งอาคารจากชั้นบนลงล่าง: เสาต่อกันด้วยตำแหน่ง (x,y)
   // N = แรงจากคานชั้นนี้ + แรงจากเสาชั้นบน + น้ำหนักตัวเสา (ขนาดเสาชั้นนี้ × ความสูงชั้นนี้)
@@ -181,7 +185,7 @@
     const warnings = [];
     if (out.every(r => !r.lines.some(l => l.error)) && Math.abs(footing - own) > 0.5)
       warnings.push(`สมดุลทั้งอาคารคลาดเคลื่อน: น้ำหนักทุกชั้น ${own.toFixed(0)} กก. แต่แรงลงฐานราก ${footing.toFixed(0)} กก.`);
-    out.forEach(r => { if (r.lost > 0.5) warnings.push(`${r.name}: น้ำหนักพื้น ${r.lost.toFixed(0)} กก. หายไปจากการคำนวณ เพราะขอบพื้นไม่มีคานรับ แรงลงฐานรากจึงน้อยกว่าจริง`); });
+    out.forEach(r => { if (r.lost > 0.5) warnings.push(`${r.name}: น้ำหนัก${lostWhat(r)} ${r.lost.toFixed(0)} กก. หายไปจากการคำนวณ เพราะขอบ${lostWhat(r)}ไม่มีคานรับ แรงลงฐานรากจึงน้อยกว่าจริง`); });
     const lost = out.reduce((s, r) => s + r.lost, 0);
     return { levels: out, rows, footing, total: own, lost, warnings };
   }
@@ -270,6 +274,20 @@
       ['DL', 'LL', 'finish'].forEach(k => { if (o[k] == null || o[k] === '') { delete o[k]; return; } if (fin(o[k]) && num(o[k]) >= 0) o[k] = num(o[k]); else { notes.push(`พื้น ${o.name}: ${k} ไม่ถูกต้อง ใช้ค่าทั่วไป`); delete o[k]; } });
       slabs.push(o);
     });
+    const roofs = [];
+    (Array.isArray(src.roofs) ? src.roofs : []).forEach((q, i) => {
+      const nm = q && q.name || 'หลังคาลำดับที่ ' + (i + 1);
+      if (!q || !['x1', 'y1', 'x2', 'y2'].every(k => fin(q[k])) || near(num(q.x1), num(q.x2)) || near(num(q.y1), num(q.y2))) { notes.push(`ตัดหลังคา ${nm}: พิกัดไม่ครบหรือขนาดเป็นศูนย์`); return; }
+      const o = Object.assign({}, q, { name: str(q.name, 'RF' + (i + 1)), x1: num(q.x1), y1: num(q.y1), x2: num(q.x2), y2: num(q.y2) });
+      o.type = ['gable', 'hip', 'shed'].includes(o.type) ? o.type : 'gable';
+      o.ridge = o.ridge === 'Y' ? 'Y' : 'X'; o.support = o.support === 'all' ? 'all' : 'ends'; o.load = o.load !== false; o.flip = o.flip === true;
+      Object.keys(ROOF_DEF).forEach(k => {
+        if (o[k] != null && o[k] !== '' && fin(o[k]) && num(o[k]) >= 0 && (k !== 'slope' || num(o[k]) <= 75)) { o[k] = num(o[k]); return; }
+        if (o[k] != null && o[k] !== '') notes.push(`หลังคา ${o.name}: ${k} = "${o[k]}" ไม่ถูกต้อง ใช้ค่าตั้งต้น ${ROOF_DEF[k]}`);
+        o[k] = ROOF_DEF[k];
+      });
+      roofs.push(o);
+    });
     // เกณฑ์การออกแบบ (ไม่บังคับ ไฟล์เก่าใช้ค่าตั้งต้น)
     const sd = src.design && typeof src.design === 'object' ? src.design : {};
     const design = { fc: pos(sd.fc) ? num(sd.fc) : DEFAULT_DESIGN.fc, Es: pos(sd.Es) ? num(sd.Es) : DEFAULT_DESIGN.Es,
@@ -281,7 +299,7 @@
       showUsed: sd.showUsed !== false };
     if (sd.fc != null && !pos(sd.fc)) notes.push(`fc' = "${sd.fc}" ไม่ถูกต้อง ใช้ค่าตั้งต้น ${DEFAULT_DESIGN.fc} ksc`);
     if (!design.bars.length) design.bars = DEFAULT_DESIGN.bars.slice();
-    return { model: { meta, level, grid, loads, design, beams, columns, slabs }, notes };
+    return { model: { meta, level, grid, loads, design, beams, columns, slabs, roofs }, notes };
   }
 
   /* ---------- ตัวช่วยเชิงเส้น ---------- */
@@ -406,6 +424,78 @@
     return { edges, kind, oneWay, w, lx, ly, DL: d.DL, LL: LLs, t: d.t, finish: d.finish, customDL: d.custom };
   }
 
+  /* ===== หลังคา =====
+   * { name, type:'gable'|'hip'|'shed', x1,y1,x2,y2 = แนวศูนย์กลางคานที่รับ, ridge:'X'|'Y' = แกนที่ขนานสันและชายคา, flip (เพิงหมาแหงน: สลับด้านสูง),
+   *   slope องศา, oh ระยะยื่นชายคารอบ (ม. วัดราบ), cover/frame กก./ตร.ม. ตามพื้นที่ลาดเอียง, LL กก./ตร.ม. ตามพื้นที่ราบ, support, load }
+   * พิกัดย่อย: u = ตามแนวสัน, v = ขวางสัน */
+  function roofGeom(rf, roofs) {
+    const x1 = Math.min(rf.x1, rf.x2), x2 = Math.max(rf.x1, rf.x2), y1 = Math.min(rf.y1, rf.y2), y2 = Math.max(rf.y1, rf.y2);
+    const along = rf.type === 'hip' ? (x2 - x1 >= y2 - y1 ? 'X' : 'Y') : rf.ridge;   // ปั้นหยา: สันตามด้านยาวเสมอ (ลาดเท่ากันทุกด้าน)
+    const X = along === 'X', [u0, u1, v0, v1] = X ? [x1, x2, y1, y2] : [y1, y2, x1, x2];
+    const L = u1 - u0, B = v1 - v0, th = rf.slope * Math.PI / 180, t = Math.tan(th), oh = rf.oh;
+    const rise = rf.type === 'shed' ? B * t : B / 2 * t;
+    // ปลายจั่วที่ชนหลังคาอื่น: ไม่มีชายคาปลายนั้น ; ถ้าชนด้านชายคา ให้ยืดเข้าไปจนพบผืนลาด (เฉพาะรูป 3 มิติ)
+    const end = k => {
+      const g = { oh, ext: 0, joined: false }; if (rf.type === 'hip') return g;
+      const at = k ? u1 : u0;
+      (roofs || []).forEach(o => {
+        if (o === rf || g.joined) return;
+        const a = X ? [o.x1, o.x2] : [o.y1, o.y2], c = X ? [o.y1, o.y2] : [o.x1, o.x2];
+        const a0 = Math.min(...a), a1 = Math.max(...a), c0 = Math.min(...c), c1 = Math.max(...c);
+        if (!near(k ? a0 : a1, at) || c0 > v0 + EPS || c1 < v1 - EPS) return;
+        g.joined = true; g.oh = 0;
+        const oAlong = o.type === 'hip' ? null : o.ridge;
+        if (rf.type === 'gable' && o.type !== 'shed' && oAlong !== along) { const ot = Math.tan(o.slope * Math.PI / 180); g.ext = Math.min(ot > EPS ? rise / ot : 0, (a1 - a0) / 2); }
+      });
+      return g;
+    };
+    return { x1, x2, y1, y2, X, u0, u1, v0, v1, L, B, th, t, oh, rise, ends: [end(0), end(1)] };
+  }
+  /* ผิวหลังคาสำหรับวาด: h = ความสูงจากหลังคานรับ ; faces = ผืนลาด, walls = จั่ว/ผนังด้านสูง, lines = สันและตะเข้ (มีเฉพาะผัง) */
+  function roofShape(rf, roofs) {
+    const g = roofGeom(rf, roofs), { u0, u1, v0, v1, t, oh, rise, B } = g, m = (v0 + v1) / 2, P = (u, v, h) => g.X ? [u, v, h] : [v, u, h];
+    const faces = [], walls = [], lines = [];
+    if (rf.type === 'hip') {
+      const a = u0 - oh, b = u1 + oh, c = v0 - oh, d = v1 + oh, e = -oh * t, r0 = u0 + B / 2, r1 = u1 - B / 2, R0 = P(r0, m, rise), R1 = P(r1, m, rise);
+      const A = P(a, c, e), Q = P(b, c, e), C = P(b, d, e), D = P(a, d, e);
+      if (r1 - r0 > EPS) { faces.push([A, Q, R1, R0], [C, D, R0, R1]); lines.push([R0, R1]); } else faces.push([A, Q, R0], [C, D, R0]);
+      faces.push([D, A, R0], [Q, C, R1]); lines.push([A, R0], [D, R0], [Q, R1], [C, R1]);
+    } else {
+      const a = u0 - g.ends[0].oh - g.ends[0].ext, b = u1 + g.ends[1].oh + g.ends[1].ext;
+      if (rf.type === 'gable') {
+        faces.push([P(a, v0 - oh, -oh * t), P(b, v0 - oh, -oh * t), P(b, m, rise), P(a, m, rise)], [P(a, m, rise), P(b, m, rise), P(b, v1 + oh, -oh * t), P(a, v1 + oh, -oh * t)]);
+        lines.push([P(a, m, rise), P(b, m, rise)]);
+        [u0, u1].forEach((u, k) => { if (!g.ends[k].joined) walls.push([P(u, v0, 0), P(u, v1, 0), P(u, m, rise)]); });
+      } else {
+        const hv = v => (rf.flip ? v1 - v : v - v0) * t, lo = rf.flip ? v1 : v0, hi = rf.flip ? v0 : v1;
+        faces.push([P(a, v0 - oh, hv(v0 - oh)), P(b, v0 - oh, hv(v0 - oh)), P(b, v1 + oh, hv(v1 + oh)), P(a, v1 + oh, hv(v1 + oh))]);
+        if (rise > EPS) { [u0, u1].forEach((u, k) => { if (!g.ends[k].joined) walls.push([P(u, lo, 0), P(u, hi, 0), P(u, hi, rise)]); }); walls.push([P(u0, hi, 0), P(u1, hi, 0), P(u1, hi, rise), P(u0, hi, rise)]); }
+      }
+    }
+    return { geom: g, faces, walls, lines };
+  }
+  /* น้ำหนักหลังคาลงคาน (กก./ม.) : q = (วัสดุมุง + โครง)/cosθ + LL ต่อพื้นที่ราบ
+   * จั่ว/เพิงหมาแหงน: โครงถักหรือจันทันพาดขวางสัน ลงคานที่ขนานสัน ; ปั้นหยา: ลงคาน 4 ด้าน ใช้สูตรเทียบเท่าเดียวกับพื้นสองทาง + ชายคา */
+  function roofEdges(rf, model) {
+    const g = roofGeom(rf, model && model.roofs), { u0, u1, v0, v1, L, B, oh, th } = g, DL = (rf.cover + rf.frame) / Math.cos(th), q = DL + rf.LL;
+    const E1 = (v, w) => ({ o: g.X ? 'H' : 'V', c: v, a: u0, b: u1, q: w }), E2 = (u, w) => ({ o: g.X ? 'V' : 'H', c: u, a: v0, b: v1, q: w });
+    let edges, kind, area;
+    if (rf.type === 'hip') {
+      const m = B / L, wo = s => q * oh * (s + oh) / s, ws = q * B / 3 + wo(B), wl = q * B / 3 * (3 - m * m) / 2 + wo(L);
+      edges = [E1(v0, wl), E1(v1, wl), E2(u0, ws), E2(u1, ws)]; area = (L + 2 * oh) * (B + 2 * oh); kind = 'ปั้นหยา ลงคาน 4 ด้าน';
+    } else {
+      const Lt = L + g.ends[0].oh + g.ends[1].oh, isH = g.X, sup = [v0];
+      if (rf.support === 'all' && model) [...new Set((model.beams || []).filter(b => (Math.abs(b.y1 - b.y2) < EPS) === isH).map(b => +(isH ? b.y1 : b.x1).toFixed(4)))].sort((a, b) => a - b)
+        .forEach(c => { if (c > v0 + 0.05 && c < v1 - 0.05 && !uncovered(model, isH, c, u0, u1).length) sup.push(c); });
+      sup.push(v1);
+      const bnd = [v0 - oh, ...sup.slice(1).map((c, i) => (c + sup[i]) / 2), v1 + oh];
+      edges = sup.map((c, i) => E1(c, q * (bnd[i + 1] - bnd[i]) * Lt / L)); area = Lt * (B + 2 * oh);
+      kind = `${rf.type === 'gable' ? 'จั่ว' : 'เพิงหมาแหงน'} ลงคาน ${sup.length} แนว`;
+    }
+    if (rf.load === false) { edges = []; kind = 'แสดงรูปอย่างเดียว ไม่คิดน้ำหนัก'; }
+    return { edges, kind, w: q, DL, LL: rf.LL, area, areaSlope: area / Math.cos(th), geom: g, rise: g.rise };
+  }
+
   /* ---------- วิเคราะห์ทั้งแบบ ---------- */
   function analyze(model, opts) {
     opts = opts || {};
@@ -418,7 +508,7 @@
       (arr || []).forEach(o => { const k = String(o[key] ?? ''); seen.set(k, (seen.get(k) || 0) + 1); });
       seen.forEach((n, k) => { if (n > 1) warnings.push(`${label}รหัส "${k}" ซ้ำกัน ${n} รายการ (ควรตั้งรหัสไม่ให้ซ้ำ)`); });
     };
-    dupCheck(model.beams, 'id', 'คาน'); dupCheck(model.columns, 'id', 'เสา'); dupCheck(model.slabs, 'name', 'พื้น');
+    dupCheck(model.beams, 'id', 'คาน'); dupCheck(model.columns, 'id', 'เสา'); dupCheck(model.slabs, 'name', 'พื้น'); dupCheck(model.roofs || [], 'name', 'หลังคา');
     // 1) คาน
     const beams = [];
     (model.beams || []).forEach((b, i) => {
@@ -502,22 +592,25 @@
     const slabInfo = [];
     let totalExternal = 0, lost = 0;   // lost = น้ำหนักพื้นที่ขอบไม่มีคานรับ (ไม่อยู่ใน totalExternal)
     beams.forEach(b => { totalExternal += b.w * (b.s1 - b.s0); });
-    (model.slabs || []).forEach(sl => {
-      const info = slabEdges(sl, L); info.slab = sl; info.assigned = 0; info.missing = []; slabInfo.push(info);
+    const toBeams = (info, nm, what) => {
+      info.assigned = 0; info.missing = [];
       info.edges.forEach(ed => {
-                beams.forEach(bm => {
+        beams.forEach(bm => {
           if (bm.dir !== ed.o || !near(bm.c, ed.c)) return;
           const a = Math.max(ed.a, bm.s0), b2 = Math.min(ed.b, bm.s1);
           if (b2 - a < EPS) return;
-          bm.line.pieces.push({ s0: a, s1: b2, w: ed.q, src: sl.name || sl.id });
+          bm.line.pieces.push({ s0: a, s1: b2, w: ed.q, src: nm });
           bm.pieceSum = (bm.pieceSum || 0);
           totalExternal += ed.q * (b2 - a); info.assigned += ed.q * (b2 - a);
         });
         const segs = uncovered(model, ed.o === 'H', ed.c, ed.a, ed.b), miss = segs.reduce((s, [p, q]) => s + q - p, 0);
         if (!segs.length) return;
         const kg = ed.q * miss; lost += kg; info.missing.push({ o: ed.o, c: ed.c, segs, lost: kg });
-        warnings.push(`พื้น ${sl.name || sl.id}: ขอบ ${ed.o === 'H' ? 'y' : 'x'}=${ed.c.toFixed(2)} ไม่มีคานรองรับตลอดช่วง (ขาด ${miss.toFixed(2)} ม.) น้ำหนักพื้น ${kg.toFixed(0)} กก. หายไปจากการคำนวณ ต้องใส่คานที่ขอบนี้`);
+        warnings.push(`${what} ${nm}: ขอบ ${ed.o === 'H' ? 'y' : 'x'}=${ed.c.toFixed(2)} ไม่มีคานรองรับตลอดช่วง (ขาด ${miss.toFixed(2)} ม.) น้ำหนัก${what} ${kg.toFixed(0)} กก. หายไปจากการคำนวณ ต้องใส่คานที่ขอบนี้`);
       });
+    };
+    (model.slabs || []).forEach(sl => {
+      const info = slabEdges(sl, L); info.slab = sl; slabInfo.push(info); toBeams(info, sl.name || sl.id, 'พื้น');
       // พื้นหล่อในที่ทางเดียว: ต้องมีคานรอบ ตรวจขอบด้านสั้น (ไม่รับแรงพื้นในการคำนวณ) ด้วย
       if (info.oneWay) {
         const x1 = Math.min(sl.x1, sl.x2), x2 = Math.max(sl.x1, sl.x2), y1 = Math.min(sl.y1, sl.y2), y2 = Math.max(sl.y1, sl.y2);
@@ -528,6 +621,15 @@
           warnings.push(`พื้น ${sl.name || sl.id}: ขอบด้านสั้น ${o === 'H' ? 'y' : 'x'}=${c.toFixed(2)} ไม่มีคาน (ขาด ${segs.reduce((s, [p, q]) => s + q - p, 0).toFixed(2)} ม.) พื้นหล่อในที่ทางเดียวควรมีคานรอบ`);
         });
       }
+    });
+    const roofInfo = (model.roofs || []).map(rf => { const info = roofEdges(rf, model); info.roof = rf; toBeams(info, rf.name, 'หลังคา'); return info; });
+    // น้ำหนักซ้ำ: หลังคาที่คิดน้ำหนักทับหลังคาอื่นหรือทับพื้นในชั้นเดียวกัน
+    const over = (a, b) => Math.min(Math.max(a.x1, a.x2), Math.max(b.x1, b.x2)) - Math.max(Math.min(a.x1, a.x2), Math.min(b.x1, b.x2)) > 0.01 && Math.min(Math.max(a.y1, a.y2), Math.max(b.y1, b.y2)) - Math.max(Math.min(a.y1, a.y2), Math.min(b.y1, b.y2)) > 0.01;
+    const rfL = (model.roofs || []).filter(q => q.load !== false);
+    rfL.forEach((q, i) => {
+      rfL.slice(i + 1).forEach(o => { if (over(q, o)) warnings.push(`หลังคา ${q.name} กับ ${o.name} ซ้อนกัน น้ำหนักส่วนที่ซ้อนคิดซ้ำ`); });
+      const sl = (model.slabs || []).filter(o => over(q, o));
+      if (sl.length) warnings.push(`หลังคา ${q.name} อยู่เหนือพื้น ${sl.map(o => o.name || o.id).join(', ')} ในชั้นเดียวกัน: ถ้าพื้นนั้นใส่แทนน้ำหนักหลังคาไว้แล้ว น้ำหนักจะคิดซ้ำ`);
     });
     // 5) ลำดับการคำนวณ: คานที่ถูกวางบนแนวอื่นต้องคำนวณก่อน
     // 4a) แรงที่ใส่เองบนคาน
@@ -633,7 +735,7 @@
     const unsolved = lines.some(l => l.error);
     if (!unsolved && Math.abs(totalReact - totalExternal) > 0.5)
       warnings.push(`สมดุลแรงคลาดเคลื่อน: น้ำหนักทั้งหมด ${totalExternal.toFixed(0)} กก. แต่แรงที่เสา ${totalReact.toFixed(0)} กก.`);
-    return { lines, beams: beamRes, groups, columns: colList, slabs: slabInfo, warnings, totalExternal, totalReact, lost, userLoads, loads: L, order };
+    return { lines, beams: beamRes, groups, columns: colList, slabs: slabInfo, roofs: roofInfo, warnings, totalExternal, totalReact, lost, userLoads, loads: L, order };
   }
 
   /* จุดที่ควรแบ่งคาน: เสาที่อยู่บนคาน และคานแนวตั้งฉากที่ตัดผ่าน/มาชน (ไม่นับที่ปลายคานเอง)
@@ -677,6 +779,6 @@
     return pts;
   }
 
-  const api = { beamLen, sliceLoads, analyze, analyzeBuilding, normalizeBuilding, defaultBuilding, levelModel, diagram, defaultModel, normalizeModel, designParams, STEEL_FY, DEFAULT_DESIGN, DL_LIB, LL_LIB, parseLoadLines, slabEdges, slabDL, splitPoints, uncovered, solveBeam, near, EPS, SCHEMA };
+  const api = { beamLen, sliceLoads, analyze, analyzeBuilding, normalizeBuilding, defaultBuilding, levelModel, diagram, defaultModel, normalizeModel, designParams, STEEL_FY, DEFAULT_DESIGN, DL_LIB, LL_LIB, parseLoadLines, slabEdges, slabDL, roofEdges, roofShape, ROOF_DEF, lostWhat, splitPoints, uncovered, solveBeam, near, EPS, SCHEMA };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BeamEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
