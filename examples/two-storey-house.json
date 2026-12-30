@@ -102,29 +102,25 @@
     {"id":"P2","x":8,"y":5.5,"cx":0.2,"cy":0.2}
    ],
    "beams": [
-    {"id":"R1","group":"RB1","x1":0,"y1":0,"x2":4,"y2":0,"b":0.2,"h":0.3,"wall":false,"extraUDL":120},
-    {"id":"R2","group":"RB1","x1":4,"y1":0,"x2":8,"y2":0,"b":0.2,"h":0.3,"wall":false,"extraUDL":120},
+    {"id":"R1","group":"RB1","x1":0,"y1":0,"x2":4,"y2":0,"b":0.2,"h":0.3,"wall":false},
+    {"id":"R2","group":"RB1","x1":4,"y1":0,"x2":8,"y2":0,"b":0.2,"h":0.3,"wall":false},
     {"id":"R3","group":"RB2","x1":0,"y1":4,"x2":4,"y2":4,"b":0.2,"h":0.3,"wall":false},
     {"id":"R4","group":"RB2","x1":4,"y1":4,"x2":8,"y2":4,"b":0.2,"h":0.3,"wall":false},
-    {"id":"R5","group":"RB1","x1":0,"y1":7,"x2":4,"y2":7,"b":0.2,"h":0.3,"wall":false,"extraUDL":120},
-    {"id":"R6","group":"RB1","x1":4,"y1":5.5,"x2":8,"y2":5.5,"b":0.2,"h":0.3,"wall":false,"extraUDL":120},
+    {"id":"R5","group":"RB1","x1":0,"y1":7,"x2":4,"y2":7,"b":0.2,"h":0.3,"wall":false},
+    {"id":"R6","group":"RB1","x1":4,"y1":5.5,"x2":8,"y2":5.5,"b":0.2,"h":0.3,"wall":false},
     {"id":"R7","group":"RB3","x1":0,"y1":0,"x2":0,"y2":4,"b":0.2,"h":0.3,"wall":false},
     {"id":"R8","group":"RB3","x1":0,"y1":4,"x2":0,"y2":7,"b":0.2,"h":0.3,"wall":false},
     {"id":"R9","group":"RB3","x1":4,"y1":0,"x2":4,"y2":4,"b":0.2,"h":0.3,"wall":false},
     {"id":"R10","group":"RB3","x1":4,"y1":4,"x2":4,"y2":5.5,"b":0.2,"h":0.3,"wall":false},
     {"id":"R11","group":"RB3","x1":4,"y1":5.5,"x2":4,"y2":7,"b":0.2,"h":0.3,"wall":false},
     {"id":"R12","group":"RB3","x1":8,"y1":0,"x2":8,"y2":4,"b":0.2,"h":0.3,"wall":false},
-    {"id":"R13","group":"RB3","x1":8,"y1":4,"x2":8,"y2":5.5,"b":0.2,"h":0.3,"wall":false}
+    {"id":"R13","group":"RB3","x1":8,"y1":4,"x2":8,"y2":5.5,"b":0.2,"h":0.3,"wall":false},
+    {"id":"R14","group":"RB1","x1":0,"y1":5.5,"x2":4,"y2":5.5,"b":0.2,"h":0.3,"wall":false}
    ],
-   "slabs": [
-    {"name":"RF1","type":"precast","dir":"Y","x1":0,"y1":0,"x2":4,"y2":4,"DL":70,"LL":50},
-    {"name":"RF2","type":"precast","dir":"Y","x1":4,"y1":0,"x2":8,"y2":4,"DL":70,"LL":50},
-    {"name":"RF3","type":"precast","dir":"Y","x1":0,"y1":4,"x2":4,"y2":7,"DL":70,"LL":50},
-    {"name":"RF4","type":"precast","dir":"Y","x1":4,"y1":4,"x2":8,"y2":5.5,"DL":70,"LL":50}
-   ],
+   "slabs": [],
    "roofs": [
-    {"name": "หลังคาหลัก", "ridge": "X", "x1": 0, "y1": 0, "x2": 8, "y2": 5.5, "oh": 0.8, "type": "gable", "slope": 30, "cover": 50, "frame": 20, "LL": 50, "support": "ends", "flip": false, "load": false, "method": "frame"},
-    {"name": "หลังคาปีก", "ridge": "Y", "x1": 0, "y1": 5.5, "x2": 4, "y2": 7, "oh": 0.8, "type": "gable", "slope": 30, "cover": 50, "frame": 20, "LL": 50, "support": "ends", "flip": false, "load": false, "method": "frame"}
+    {"name": "หลังคาหลัก", "ridge": "X", "x1": 0, "y1": 0, "x2": 8, "y2": 5.5, "oh": 0.8, "type": "gable", "slope": 30, "cover": 50, "frame": 20, "LL": 50, "support": "ends", "flip": false, "load": true, "method": "frame", "ps": 0.33, "rs": 1, "pp": 4, "fw": "auto", "ceil": 15, "fy": 2400, "secs": {"purlin":"C75x45x2.3","ridge":"2C200x75x3.2","rafter":"C125x50x2.3","hip":"2C150x50x2.3","post":"T100x100x2.3"}},
+    {"name": "หลังคาปีก", "ridge": "Y", "x1": 0, "y1": 5.5, "x2": 4, "y2": 7, "oh": 0.8, "type": "gable", "slope": 30, "cover": 50, "frame": 20, "LL": 50, "support": "ends", "flip": false, "load": true, "method": "frame", "ps": 0.33, "rs": 1, "pp": 4, "fw": "auto", "ceil": 15, "fy": 2400, "secs": {"purlin":"C75x45x2.3","ridge":"2C75x45x2.3","rafter":"C75x45x2.3","hip":"2C150x50x2.3","post":"T100x100x2.3"}}
    ]
   }
  ]
