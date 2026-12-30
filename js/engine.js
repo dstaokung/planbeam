@@ -114,7 +114,9 @@
 
   /* ===== หลายชั้น ===== */
   const DEF_COL = 0.2;
-  const ROOF_DEF = { slope: 30, oh: 0.6, cover: 50, frame: 20, LL: 50, ps: 0.33, rs: 1 };   // ค่าตั้งต้นหลังคา: กระเบื้องซีแพคโมเนีย + โครงหลังคา ; ps = ระยะแปสูงสุด (ตามลาด), rs = ระยะจันทันสูงสุด (ม.)
+  const ROOF_DEF = { slope: 30, oh: 0.6, cover: 50, frame: 20, LL: 50, ps: 0.33, rs: 1, ceil: 15, fy: 2400 };   // ค่าตั้งต้นหลังคา: กระเบื้องซีแพคโมเนีย + โครงหลังคา ; ps = ระยะแปสูงสุด (ตามลาด), rs = ระยะจันทันสูงสุด (ม.) ; ceil = ฝ้า (ใช้เมื่อคิดน้ำหนักโครงจากขนาดเหล็ก)
+  const ROOF_SEC = { purlin: 'C75x45x2.3', ridge: 'C75x45x2.3', rafter: 'C150x50x2.3', hip: '2C150x50x2.3', tie: 'C100x50x2.3', post: 'T75x75x3.2' };   // ขนาดเหล็กตั้งต้นของโครงหลังคา
+  const roofSec = (rf, k) => STL.SEC[rf.secs && rf.secs[k]] || STL.SEC[ROOF_SEC[k]];
   // อ่านไฟล์ทั้งอาคาร: schema 3 (levels) หรือไฟล์ชั้นเดียวรุ่นก่อน -> { building, notes }
   function normalizeBuilding(src) {
     if (!src || typeof src !== 'object' || Array.isArray(src)) throw new Error('ไม่ใช่ข้อมูลโครงการ PlanBeam');
@@ -288,10 +290,13 @@
       o.type = ['gable', 'hip', 'shed'].includes(o.type) ? o.type : 'gable';
       o.ridge = o.ridge === 'Y' ? 'Y' : 'X'; o.support = o.support === 'all' ? 'all' : 'ends'; o.load = o.load !== false; o.method = o.method === 'frame' ? 'frame' : 'area'; o.flip = o.flip === true;
       Object.keys(ROOF_DEF).forEach(k => {
-        if (o[k] != null && o[k] !== '' && fin(o[k]) && num(o[k]) >= 0 && (k !== 'slope' || num(o[k]) <= 75) && ((k !== 'ps' && k !== 'rs') || num(o[k]) >= 0.1)) { o[k] = num(o[k]); return; }
+        if (o[k] != null && o[k] !== '' && fin(o[k]) && num(o[k]) >= 0 && (k !== 'slope' || num(o[k]) <= 75) && ((k !== 'ps' && k !== 'rs') || num(o[k]) >= 0.1) && (k !== 'fy' || num(o[k]) > 0)) { o[k] = num(o[k]); return; }
         if (o[k] != null && o[k] !== '') notes.push(`หลังคา ${o.name}: ${k} = "${o[k]}" ไม่ถูกต้อง ใช้ค่าตั้งต้น ${ROOF_DEF[k]}`);
         o[k] = ROOF_DEF[k];
       });
+      o.fw = o.fw === 'auto' ? 'auto' : 'manual';   // น้ำหนักโครง: auto = จากขนาดเหล็ก ; ไฟล์เดิมใช้ค่าที่กรอก
+      const sc = o.secs && typeof o.secs === 'object' ? o.secs : {}; o.secs = {};
+      Object.keys(ROOF_SEC).forEach(k => { if (sc[k] != null && !STL.SEC[sc[k]]) notes.push(`หลังคา ${o.name}: ไม่รู้จักหน้าตัดเหล็ก "${sc[k]}" ใช้ ${STL.SEC[ROOF_SEC[k]].name}`); o.secs[k] = STL.SEC[sc[k]] ? sc[k] : ROOF_SEC[k]; });
       roofs.push(o);
     });
     // เกณฑ์การออกแบบ (ไม่บังคับ ไฟล์เก่าใช้ค่าตั้งต้น)
@@ -512,6 +517,9 @@
    * ปั้นหยา: จันทันสั้นถ่ายครึ่งบนลงตะเข้สัน ตะเข้สันลงมุมและหัวสัน ; หัวสันรับด้วยโครงหลัก (จันทันคู่ + ขื่อ) ลงคานด้านยาวข้างละครึ่ง
    * คืน { edges (pts = แรงจุด), members, sum } */
   function roofFrame(rf, g, q, sup) {
+    // dem = แรงสำหรับตรวจหน้าตัด: raf/hip = จุดแรงตามระยะราบ, apex = แรงดิ่งที่หัวจันทันคู่, posts = แรงดั้ง
+    const dem = { pur: { w: 0, L: 0, oh: 0 }, ridge: null, raf: new Map(), hip: new Map(), apex: new Map(), posts: new Map() };
+    const hit = (m, k, x, P, o) => { let e = m.get(k); if (!e) m.set(k, e = Object.assign({ pts: [] }, o)); e.pts.push({ x, P }); }, inc = (m, k, P, o) => { const e = m.get(k) || Object.assign({ P: 0 }, o); e.P += P; m.set(k, e); };
     const { u0, u1, v0, v1, L, B, oh, th, t } = g, members = [], P3 = (u, v, h) => g.X ? [u, v, h] : [v, u, h];
     const add = (k, a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); if (l > 0.01) members.push({ k, a, b, l }); };
     const lever = (s, x) => { let i = 0; while (i < s.length - 2 && x > s[i + 1]) i++; const f = (x - s[i]) / (s[i + 1] - s[i]); return [[i, 1 - f], [i + 1, f]]; };
@@ -526,8 +534,13 @@
       const us = div(u0, u1, rf.rs), a = u0 - g.ends[0].oh, b = u1 + g.ends[1].oh, mid = (v0 + v1) / 2, gable = rf.type === 'gable';
       const H = v => gable ? (B / 2 - Math.abs(v - mid)) * t : (rf.flip ? v1 - v : v - v0) * t;
       const faces = gable ? [purlins(v0 - oh, mid), purlins(v0 - oh, mid).map(p => ({ x: v0 + v1 - p.x, d: p.d }))] : [purlins(v0 - oh, v1 + oh)];
-      faces.forEach(f => f.forEach((p, i) => {
-        spread(us, a, b, q * p.d, (k, P) => lever(sup, p.x).forEach(([j, r]) => A(sup[j], us[k], P * r)));
+      const pair = gable && sup.length === 2;
+      dem.pur = { w: q * Math.max(...faces[0].map(p => p.d)), L: us[1] - us[0], oh: Math.max(g.ends[0].oh, g.ends[1].oh) }; if (gable) dem.ridge = { w: 2 * q * faces[0][faces[0].length - 1].d, L: dem.pur.L, oh: dem.pur.oh };
+      faces.forEach((f, fi) => f.forEach((p, i) => {
+        spread(us, a, b, q * p.d, (k, P) => {
+          lever(sup, p.x).forEach(([j, r]) => { A(sup[j], us[k], P * r); if (!pair && H(sup[j]) > 0.05) inc(dem.posts, k + '/' + j, P * r, { H: H(sup[j]) }); });
+          if (pair) { const x = fi ? v1 - p.x : p.x - v0; hit(dem.raf, k + '/' + fi, x, P, { sups: [0, B / 2], apex: k }); inc(dem.apex, k, P * x / (B / 2)); } else hit(dem.raf, k, p.x, P, { sups: sup });
+        });
         if (!(gable && i === f.length - 1)) add('purlin', P3(a, p.x, H(p.x)), P3(b, p.x, H(p.x)));
       }));
       if (gable) add('ridge', P3(a, mid, H(mid)), P3(b, mid, H(mid)));
@@ -538,48 +551,92 @@
       });
     } else {
       const h = B / 2, nj = Math.max(1, Math.ceil(h / rf.rs - 1e-6)), jk = Array.from({ length: nj - 1 }, (_, i) => h * (i + 1) / nj);
-      const top = (e, P) => { const u = e ? u1 - h : u0 + h; A(v0, u, P / 2); A(v1, u, P / 2); };   // หัวสัน -> โครงหลัก
-      const hip = (e, s, x, P) => { const r = x / h, Q = P * (1 - r), u = e ? u1 : u0, v = s ? v1 : v0; A(v, u, Q / 2); C(u, v, Q / 2); top(e, P * r); };   // ตะเข้สัน: มุม (แบ่งคานสองตัวเท่ากัน) กับหัวสัน
+      const ak = u => u.toFixed(4), top = (e, P) => { const u = e ? u1 - h : u0 + h; inc(dem.apex, ak(u), P); A(v0, u, P / 2); A(v1, u, P / 2); };   // หัวสัน -> โครงหลัก
+      const hip = (e, s, x, P) => { const r = x / h, Q = P * (1 - r), u = e ? u1 : u0, v = s ? v1 : v0; hit(dem.hip, e + '/' + s, x * Math.SQRT2, P, { sups: [0, h * Math.SQRT2] }); A(v, u, Q / 2); C(u, v, Q / 2); top(e, P * r); };   // ตะเข้สัน: มุม (แบ่งคานสองตัวเท่ากัน) กับหัวสัน
       const ps = purlins(-oh, h), H = x => x * t;
       // ผืนหนึ่งด้าน: a = ระยะตามชายคาจากมุม, x = ระยะราบตั้งฉากชายคา ; hp(k, x, P) = ตะเข้ซ้าย/ขวา, ev(a, P) = ชายคา, tp(a, P) = ปลายบนที่สูงถึงสัน
-      const face = (W, J, hp, ev, tp, pt) => {
+      const face = (W, J, hp, ev, tp, pt, fk, au) => {
         ps.forEach(p => { const x = p.x, a = x, b = W - x; if (b - a < EPS) return;
-          const js = J.filter(j => j > a + EPS && j < b - EPS), s = [a, ...js, b]; add(near(x, h) ? 'ridge0' : 'purlin', pt(a, x), pt(b, x));
+          const js = J.filter(j => j > a + EPS && j < b - EPS), s = [a, ...js, b], gap = Math.max(...s.slice(1).map((y, i) => y - s[i])); if (near(x, h)) dem.ridge = { w: 2 * q * p.d, L: gap, oh: 0 }; else { dem.pur.w = Math.max(dem.pur.w, q * p.d); dem.pur.L = Math.max(dem.pur.L, gap); }
+          add(near(x, h) ? 'ridge0' : 'purlin', pt(a, x), pt(b, x));
           spread(s, a, b, q * p.d, (k, P) => {
             if (k === 0) return hp(0, x, P); if (k === s.length - 1) return hp(1, x, P);
-            const j = s[k], d = Math.min(j, W - j, h); ev(j, P * (1 - x / d)); const T = P * x / d;
+            const j = s[k], d = Math.min(j, W - j, h); hit(dem.raf, fk + '/' + j.toFixed(4), x, P, { sups: [0, d], apex: au && d > h - EPS ? au(j) : null }); ev(j, P * (1 - x / d)); const T = P * x / d;
             if (d > h - EPS) tp(j, T); else hp(j < W / 2 ? 0 : 1, d, T);
           }); });
         J.forEach(j => add('rafter', pt(j, -oh), pt(j, Math.min(j, W - j, h))));
       };
       const mids = L - B > EPS ? div(h, L - h, rf.rs) : [h], JL = [...jk, ...mids, ...jk.map(j => L - j).reverse()], JS = [...jk, h, ...jk.map(j => B - j).reverse()];
       [0, 1].forEach(s => { const v = s ? v1 : v0, k = s ? -1 : 1;
-        face(L, JL, (e, x, P) => hip(e, s, x, P), (a, P) => A(v, u0 + a, P), (a, P) => { if (a < h + EPS) top(0, P); else if (a > L - h - EPS) top(1, P); else { A(v0, u0 + a, P / 2); A(v1, u0 + a, P / 2); } }, (a, x) => P3(u0 + a, v + k * x, H(x))); });
+        face(L, JL, (e, x, P) => hip(e, s, x, P), (a, P) => A(v, u0 + a, P), (a, P) => { if (a < h + EPS) top(0, P); else if (a > L - h - EPS) top(1, P); else { inc(dem.apex, ak(u0 + a), P); A(v0, u0 + a, P / 2); A(v1, u0 + a, P / 2); } }, (a, x) => P3(u0 + a, v + k * x, H(x)), 'L' + s, a => ak(u0 + a)); });
       [0, 1].forEach(e => { const u = e ? u1 : u0, k = e ? -1 : 1;
-        face(B, JS, (s, x, P) => hip(e, s, x, P), (a, P) => C(u, v0 + a, P), (a, P) => top(e, P), (a, x) => P3(u + k * x, v0 + a, H(x)));
+        face(B, JS, (s, x, P) => hip(e, s, x, P), (a, P) => C(u, v0 + a, P), (a, P) => top(e, P), (a, x) => P3(u + k * x, v0 + a, H(x)), 'S' + e);
         [0, 1].forEach(s => add('hip', P3(u - k * oh, s ? v1 + oh : v0 - oh, -oh * t), P3(u + k * h, v0 + h, H(h)))); });
       add('ridge', P3(u0 + h, v0 + h, H(h)), P3(u1 - h, v0 + h, H(h)));
       mids.forEach(a => add('tie', P3(u0 + a, v0, 0), P3(u0 + a, v1, 0)));
     }
     const edges = [...acc.values()].map(e => { const pts = [...e.m].map(([s, P]) => ({ s: +s, P })).filter(p => Math.abs(p.P) > 1e-9).sort((p, r) => p.s - r.s), W = pts.reduce((n, p) => n + p.P, 0); return { o: e.o, c: e.c, a: e.a, b: e.b, q: W / (e.b - e.a), pts, W }; }).filter(e => e.pts.length);
     const mem = members.filter(m => m.k !== 'ridge0'), sum = {}; mem.forEach(m => { const s = sum[m.k] || (sum[m.k] = { n: 0, l: 0 }); s.n++; s.l += m.l; });
-    return { edges, members: mem, sum };
+    return { edges, members: mem, sum, dem };
+  }
+  // คานช่วงเดียวเอียง (รวมปลายยื่น) รับแรงดิ่ง pts ที่ระยะราบ x บนจุดรองรับ sups: คืน M, V ตั้งฉาก, การแอ่น (คิดบนความยาวลาด แรง × cosθ)
+  function slopeBeam(pts, sups, c) {
+    const out = { M: 0, V: 0, defs: [], L: 0 };
+    for (let i = 0; i < sups.length - 1; i++) {
+      const s0 = sups[i], s1 = sups[i + 1], first = i === 0, last = i === sups.length - 2;
+      const p = pts.filter(q => (q.x > s0 + EPS && q.x < s1 - EPS) || (first && q.x < s0 - EPS) || (last && q.x > s1 + EPS)); out.L = Math.max(out.L, (s1 - s0) / c);
+      if (!p.length) continue;
+      const nodes = []; [s0, s1, ...p.map(q => q.x)].map(x => x / c).sort((a, b) => a - b).forEach(x => { if (!nodes.length || x - nodes[nodes.length - 1] > EPS) nodes.push(x); });
+      const at = x => nodes.findIndex(y => Math.abs(y - x / c) < 2 * EPS), pt = {}; p.forEach(q => { const k = at(q.x); pt[k] = (pt[k] || 0) + q.P * c; });
+      const sol = solveBeam(nodes, new Set([at(s0), at(s1)]), pt, nodes.slice(1).map(() => ({ w: 0, EI: 1 }))); if (!sol) continue;
+      const e = envelope(sol.elems, nodes[0], nodes[nodes.length - 1]); out.M = Math.max(out.M, e.mp, -e.mn); out.V = Math.max(out.V, e.v);
+      deflect(sol, [{ s: s0 / c }, { s: s1 / c }]).forEach(g => out.defs.push({ L: g.b - g.a, cant: g.cant, EIy: Math.max(...g.pts.map(q => Math.abs(q[1]))) }));
+    }
+    return out;
+  }
+  /* ตรวจหน้าตัดโครงหลังคา: คืนตัวที่วิกฤตที่สุดของแต่ละชนิด { purlin: { sec, M, V, N, T, L, ... }, ... } */
+  function roofCheck(rf, info) {
+    const { dem, sum } = info.frame, g = info.geom, cs = Math.cos(g.th), sn = Math.max(Math.sin(g.th), 1e-6), tn = sn / cs, fy = rf.fy || STL.FY0, out = {};
+    const defs = (s, l) => l.map(d => ({ y: d.EIy * 1e6 / (STL.ES * s.Ix), lim: d.L * 100 / (d.cant ? 180 : 360), L: d.L, cant: d.cant }));
+    const use = (k, f, d) => { const sec = roofSec(rf, k), r = Object.assign({ sec, fy }, f, STL.checkMember(sec, fy, Object.assign({ defs: d ? defs(sec, d) : [] }, f))); if (!out[k] || r.ratio > out[k].ratio) out[k] = r; };
+    // แป/อกไก่: คานช่วงเดียวระหว่างจันทัน (รวมปลายยื่น) ; แปดัดสองแกนเพราะวางเอียง
+    const bar = (k, p, wn, wt) => { const { L, oh } = p, nodes = oh > EPS ? [0, oh, oh + L] : [0, L], si = oh > EPS ? [1, 2] : [0, 1], mk = (nd, sp) => { const sol = solveBeam(nd, new Set(sp), {}, nd.slice(1).map(() => ({ w: wn, EI: 1 }))), e = envelope(sol.elems, 0, nd[nd.length - 1]); return { M: Math.max(e.mp, -e.mn), V: e.v, d: deflect(sol, sp.map(i => ({ s: nd[i] }))).map(q => ({ L: q.b - q.a, cant: q.cant, EIy: Math.max(...q.pts.map(z => Math.abs(z[1]))) })) }; };
+      const a = mk([0, L], [0, 1]), b = mk(nodes, si); use(k, { M: Math.max(a.M, b.M), V: Math.max(a.V, b.V), My: wt * Math.max(L * L / 8, oh * oh / 2), Lb: Math.max(L, oh), L }, [...a.d, ...b.d]); };
+    if (sum.purlin) bar('purlin', dem.pur, dem.pur.w * cs, dem.pur.w * sn);
+    if (sum.ridge && dem.ridge) bar('ridge', dem.ridge, dem.ridge.w, 0);
+    const n = Math.max(1, Math.ceil((g.B / 2 + g.oh) / cs / rf.ps - 1e-6)), pd = rf.type === 'shed' ? rf.ps : (g.B / 2 + g.oh) / cs / n;   // ระยะแปจริงตามลาด = ระยะค้ำข้างจันทัน
+    dem.raf.forEach(m => { const b = slopeBeam(m.pts, m.sups, cs), ap = m.apex != null && dem.apex.get(m.apex); use('rafter', { M: b.M, V: b.V, N: b.V * tn + (ap ? ap.P / (2 * sn) : 0), Lb: Math.min(pd, b.L), Lx: b.L, L: b.L }, b.defs); });
+    const th = Math.atan(tn / Math.SQRT2); dem.hip.forEach(m => { const b = slopeBeam(m.pts, m.sups, Math.cos(th)); use('hip', { M: b.M, V: b.V, N: b.V * Math.tan(th), Lb: Math.min(pd * cs * Math.SQRT2 / Math.cos(th), b.L), Lx: b.L, L: b.L }, b.defs); });
+    if (sum.tie) dem.apex.forEach(a => use('tie', { T: a.P / (2 * tn), L: g.B }));
+    if (sum.post) dem.posts.forEach(p => use('post', { N: Math.max(0, p.P), Lb: p.H, Lx: p.H, L: p.H }));
+    return out;
+  }
+  /* เลือกขนาดเบาสุดที่ผ่านของทุกชิ้น ในชนิดหน้าตัดที่เลือกอยู่ ; คืน { secs, ok } */
+  function roofPick(rf, model) {
+    const t = Object.assign({}, rf, { secs: Object.assign({}, ROOF_SEC, rf.secs) }), run = () => { const i = roofEdges(t, model); return roofCheck(t, i); }; let c = run();
+    for (let n = 0; n < 4; n++) { const was = JSON.stringify(t.secs);
+      Object.keys(c).forEach(k => { const fam = STL.famOf(STL.SEC[t.secs[k]]), l = Object.values(STL.SEC).filter(s => STL.famOf(s) === fam).sort((a, b) => a.w - b.w); t.secs[k] = (l.find(s => { t.secs[k] = s.key; return run()[k].ok; }) || l[l.length - 1]).key; });
+      if (JSON.stringify(t.secs) === was) break; }
+    c = run(); return { secs: t.secs, ok: Object.values(c).every(r => r.ok) };
   }
   function roofEdges(rf, model) {
-    const g = roofGeom(rf, model && model.roofs), { u0, u1, v0, v1, L, B, oh, th } = g, DL = (rf.cover + rf.frame) / Math.cos(th), q = DL + rf.LL;
+    const g = roofGeom(rf, model && model.roofs), { u0, u1, v0, v1, L, B, oh, th } = g, isH = g.X, mode = rf.method === 'frame', auto = mode && rf.fw === 'auto', Lt = L + g.ends[0].oh + g.ends[1].oh;
+    const sup = [v0];   // แนวคานรับที่ขนานสัน
+    if (rf.type !== 'hip' && rf.support === 'all' && model) [...new Set((model.beams || []).filter(b => (Math.abs(b.y1 - b.y2) < EPS) === isH).map(b => +(isH ? b.y1 : b.x1).toFixed(4)))].sort((a, b) => a - b)
+      .forEach(c => { if (c > v0 + 0.05 && c < v1 - 0.05 && !uncovered(model, isH, c, u0, u1).length) sup.push(c); });
+    sup.push(v1);
+    // น้ำหนักโครง (กก./ตร.ม. ลาด): จากขนาดและความยาวเหล็กจริง หรือค่าที่กรอก (รวมฝ้าแล้ว)
+    let frameW = rf.frame, steelKg = null; const ceil = auto ? rf.ceil ?? ROOF_DEF.ceil : 0;
+    if (auto) { const s = roofFrame(rf, g, 1, sup).sum; steelKg = Object.keys(s).reduce((n, k) => n + s[k].l * roofSec(rf, k).w, 0); frameW = steelKg * Math.cos(th) / (rf.type === 'hip' ? (L + 2 * oh) * (B + 2 * oh) : Lt * (B + 2 * oh)); }
+    const DL = (rf.cover + frameW) / Math.cos(th) + ceil, q = DL + rf.LL;
     const E1 = (v, w) => ({ o: g.X ? 'H' : 'V', c: v, a: u0, b: u1, q: w }), E2 = (u, w) => ({ o: g.X ? 'V' : 'H', c: u, a: v0, b: v1, q: w });
     let edges, kind, area, frame = null;
-    const mode = rf.method === 'frame';
     if (rf.type === 'hip') {
       const wo = s => q * oh * (s + oh) / s, pk = q * B / 2, h = B / 2;   // wo = ชายคา รวมมุมครึ่งละด้าน
       const pf = (e, a, len) => { const o = wo(len); e.prof = [[a, o], [a + h, o + pk]]; if (len - B > EPS) e.prof.push([a + len - h, o + pk]); e.prof.push([a + len, o]); e.eave = o; e.peak = pk; e.trap = len - B > EPS; return e; };
       edges = [pf(E1(v0, wo(L) + pk * (1 - h / L)), u0, L), pf(E1(v1, wo(L) + pk * (1 - h / L)), u0, L), pf(E2(u0, wo(B) + pk / 2), v0, B), pf(E2(u1, wo(B) + pk / 2), v0, B)]; area = (L + 2 * oh) * (B + 2 * oh); kind = 'ปั้นหยา ลงคาน 4 ด้าน';
       if (mode) frame = roofFrame(rf, g, q, [v0, v1]);
     } else {
-      const Lt = L + g.ends[0].oh + g.ends[1].oh, isH = g.X, sup = [v0];
-      if (rf.support === 'all' && model) [...new Set((model.beams || []).filter(b => (Math.abs(b.y1 - b.y2) < EPS) === isH).map(b => +(isH ? b.y1 : b.x1).toFixed(4)))].sort((a, b) => a - b)
-        .forEach(c => { if (c > v0 + 0.05 && c < v1 - 0.05 && !uncovered(model, isH, c, u0, u1).length) sup.push(c); });
-      sup.push(v1);
       const bnd = [v0 - oh, ...sup.slice(1).map((c, i) => (c + sup[i]) / 2), v1 + oh];
       edges = sup.map((c, i) => E1(c, q * (bnd[i + 1] - bnd[i]) * Lt / L)); area = Lt * (B + 2 * oh);
       kind = `${rf.type === 'gable' ? 'จั่ว' : 'เพิงหมาแหงน'} ลงคาน ${sup.length} แนว`;
@@ -587,7 +644,7 @@
     }
     if (frame) { edges = frame.edges; kind += ' (โครงเหล็ก แรงจุด)'; }
     if (rf.load === false) { edges = []; kind = 'แสดงรูปอย่างเดียว ไม่คิดน้ำหนัก'; }
-    return { edges, kind, w: q, DL, LL: rf.LL, area, areaSlope: area / Math.cos(th), geom: g, rise: g.rise, frame };
+    return { edges, kind, w: q, DL, LL: rf.LL, area, areaSlope: area / Math.cos(th), geom: g, rise: g.rise, frame, auto, frameW, ceil, steelKg };
   }
 
   /* ---------- วิเคราะห์ทั้งแบบ ---------- */
@@ -739,7 +796,9 @@
         });
       }
     });
-    const roofInfo = (model.roofs || []).map(rf => { const info = roofEdges(rf, model); info.roof = rf; toBeams(info, rf.name, 'หลังคา'); return info; });
+    const roofInfo = (model.roofs || []).map(rf => { const info = roofEdges(rf, model); info.roof = rf; toBeams(info, rf.name, 'หลังคา');
+      if (info.auto) { info.check = roofCheck(rf, info); const N = { purlin: 'แป', ridge: 'อกไก่', rafter: 'จันทัน', hip: 'ตะเข้สัน', tie: 'ขื่อ', post: 'ดั้ง' }, bad = Object.keys(info.check).filter(k => !info.check[k].ok); if (bad.length) warnings.push(`หลังคา ${rf.name}: เหล็กโครงหลังคาไม่ผ่าน: ${bad.map(k => `${N[k]} ${info.check[k].sec.name}`).join(', ')}`); }
+      return info; });
     // น้ำหนักซ้ำ: หลังคาที่คิดน้ำหนักทับหลังคาอื่นหรือทับพื้นในชั้นเดียวกัน
     const over = (a, b) => Math.min(Math.max(a.x1, a.x2), Math.max(b.x1, b.x2)) - Math.max(Math.min(a.x1, a.x2), Math.min(b.x1, b.x2)) > 0.01 && Math.min(Math.max(a.y1, a.y2), Math.max(b.y1, b.y2)) - Math.max(Math.min(a.y1, a.y2), Math.min(b.y1, b.y2)) > 0.01;
     const rfL = (model.roofs || []).filter(q => q.load !== false);
@@ -907,6 +966,6 @@
     return pts;
   }
 
-  const api = { STL, steelOf, beamSize, deflect, beamLen, sliceLoads, analyze, analyzeBuilding, normalizeBuilding, defaultBuilding, levelModel, diagram, defaultModel, normalizeModel, designParams, STEEL_FY, DEFAULT_DESIGN, DL_LIB, LL_LIB, parseLoadLines, slabEdges, slabDL, roofEdges, roofShape, ROOF_DEF, lostWhat, splitPoints, uncovered, solveBeam, near, EPS, SCHEMA };
+  const api = { STL, steelOf, beamSize, deflect, beamLen, sliceLoads, analyze, analyzeBuilding, normalizeBuilding, defaultBuilding, levelModel, diagram, defaultModel, normalizeModel, designParams, STEEL_FY, DEFAULT_DESIGN, DL_LIB, LL_LIB, parseLoadLines, slabEdges, slabDL, roofEdges, roofShape, ROOF_DEF, ROOF_SEC, roofSec, roofCheck, roofPick, slopeBeam, lostWhat, splitPoints, uncovered, solveBeam, near, EPS, SCHEMA };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BeamEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

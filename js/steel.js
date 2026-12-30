@@ -7,12 +7,12 @@ const H = (d, b, tw, tf, r) => ({ k: 'H', d, b, tw, tf, r }), T = (d, b, t) => (
 const RAW = [
   H(100, 100, 6, 8, 10), H(125, 125, 6.5, 9, 10), H(150, 75, 5, 7, 8), H(148, 100, 6, 9, 11), H(150, 150, 7, 10, 11), H(200, 100, 5.5, 8, 11), H(194, 150, 6, 9, 13), H(200, 200, 8, 12, 13),
   H(250, 125, 6, 9, 12), H(244, 175, 7, 11, 16), H(250, 250, 9, 14, 16), H(300, 150, 6.5, 9, 13), H(294, 200, 8, 12, 18), H(300, 300, 10, 15, 18), H(350, 175, 7, 11, 14), H(400, 200, 8, 13, 16),
-  C(100, 50, 20, 2.3), C(100, 50, 20, 3.2), C(125, 50, 20, 2.3), C(125, 50, 20, 3.2), C(150, 50, 20, 2.3), C(150, 50, 20, 3.2), C(150, 65, 20, 3.2), C(200, 75, 20, 3.2),
-  T(75, 75, 3.2), T(100, 100, 3.2), T(100, 100, 4.5), T(125, 125, 4.5), T(150, 150, 4.5), T(150, 150, 6), T(200, 200, 6),
+  C(75, 45, 15, 2.3), C(100, 50, 20, 2.3), C(100, 50, 20, 3.2), C(125, 50, 20, 2.3), C(125, 50, 20, 3.2), C(150, 50, 20, 2.3), C(150, 50, 20, 3.2), C(150, 65, 20, 3.2), C(200, 75, 20, 3.2),
+  T(50, 50, 2.3), T(50, 50, 3.2), T(75, 75, 3.2), T(100, 100, 3.2), T(100, 100, 4.5), T(125, 125, 4.5), T(150, 150, 4.5), T(150, 150, 6), T(200, 200, 6),
   T(100, 50, 3.2), T(125, 75, 3.2), T(150, 75, 4.5), T(150, 100, 4.5), T(200, 100, 4.5), T(200, 100, 6),
 ];
 function props(s) {
-  const n = s.n || 1; let A, Ix, Iy, Aw, rT = 0;
+  const n = s.n || 1; let A, Ix, Iy, Aw, rT = 0, cy = s.b / 2;   // cy = ระยะจากหลังหน้าตัดถึงแกน y
   if (s.k === 'H') {
     const { d, b, tw, tf, r } = s, hw = d - 2 * tf, af = (1 - Math.PI / 4) * r * r, y = hw / 2 - 0.2234 * r, x = tw / 2 + 0.2234 * r;   // af = มุมโค้งต่อมุม
     A = 2 * b * tf + hw * tw + 4 * af;
@@ -30,10 +30,11 @@ function props(s) {
     for (let i = 0; i < N; i++) { const f = (i + 0.5) / N, th = f * Math.PI / 2, da = r * Math.PI / 2 / N;
       add(0, f * (h - r), (h - r) / N, 0); add(r + f * (w - 2 * r), h, (w - 2 * r) / N, 1); add(w, h - r - f * (l - r), (l - r) / N, 0);
       add(r - r * Math.cos(th), h - r + r * Math.sin(th), da, Math.sin(th)); add(w - r + r * Math.sin(th), h - r + r * Math.cos(th), da, Math.cos(th)); }
-    A = 2 * a; Ix = 2 * ix; Iy = 2 * iy - (2 * sx) ** 2 / A; Aw = d * t;
+    A = 2 * a; Ix = 2 * ix; cy = 2 * sx / A + t / 2; Iy = 2 * iy - (2 * sx) ** 2 / A; Aw = d * t;
+    if (n === 2) { Iy = 2 * (Iy + A * (b - cy) ** 2); cy = 0; }   // ซีคู่หันปากชนกัน แกนอยู่ที่รอยประกบ
   }
   A /= 100; Ix /= 1e4; Iy /= 1e4; Aw /= 100;
-  return { A: A * n, Ix: Ix * n, Iy: Iy, Zx: Ix * n / (s.d / 20), Aw: Aw * n, w: A * n * 0.785, rT };
+  return { A: A * n, Ix: Ix * n, Iy, rx: Math.sqrt(Ix / A), ry: Math.sqrt(Iy / (A * n)), Zy: Iy / ((s.b - cy) / 10), Zx: Ix * n / (s.d / 20), Aw: Aw * n, w: A * n * 0.785, rT };
 }
 const SEC = {}, reg = (key, name, s) => { SEC[key] = Object.assign({ key, name, B: s.b * (s.n || 1) }, s, props(s)); };
 RAW.forEach(s => {
@@ -55,12 +56,25 @@ function allowBend(s, fy, Lb) {
   const Fe = Math.PI ** 2 * ES * (s.d / 10) * (s.Iy / 2) / (s.Zx * L * L), Fc = Fe >= 2.78 * fy ? fy : Fe > 0.56 * fy ? 10 / 9 * fy * (1 - 10 * fy / (36 * Fe)) : Fe;
   return Math.min(top, Fc / 1.67);
 }
+/* หน่วยแรงอัดที่ยอมให้ (AISC ASD E2) ; kl = KL/r */
+function allowComp(fy, kl) {
+  const Cc = Math.sqrt(2 * Math.PI ** 2 * ES / fy), x = kl / Cc;
+  return kl <= Cc ? (1 - x * x / 2) * fy / (5 / 3 + 3 * x / 8 - x ** 3 / 8) : 12 * Math.PI ** 2 * ES / (23 * kl * kl);
+}
+/* ชิ้นส่วนรับดัด + แรงตามแนวแกน ; f เพิ่ม: N อัด กก., T ดึง กก., Lx ช่วงแกนหลัก ม., My กก.·ม. (ดัดแกนรอง) */
+function checkMember(s, fy, f) {
+  const r = check(s, fy, { M: f.M || 0, V: f.V || 0, Lb: f.Lb || 0, defs: f.defs }), N = f.N || 0;
+  r.fby = (f.My || 0) * 100 / s.Zy; r.ft = (f.T || 0) / s.A; r.Ft = 0.6 * fy; r.fa = N / s.A; r.Fa = 0; let ra = 0, amp = 1;
+  if (N > 0) { const kx = (f.Lx || 0) * 100 / s.rx; r.kl = Math.max(kx, (f.Lb || 0) * 100 / s.ry); r.Fa = allowComp(fy, r.kl); ra = r.fa / r.Fa; const Fe = kx > 0 ? 12 * Math.PI ** 2 * ES / (23 * kx * kx) : Infinity; amp = r.fa < Fe ? 1 / (1 - r.fa / Fe) : Infinity; }
+  r.rs = ra + (r.rb ? r.rb * amp : 0) + r.fby / r.Ft + r.ft / r.Ft;   // รวมหน่วยแรงตามแนวแกนและดัดสองแกน
+  r.ratio = Math.max(r.rs, r.rv, r.rd); r.ok = r.ratio <= 1.0005 && !r.thin && !(r.kl > 200); return r;
+}
 /* f: { M กก.·ม., V กก., Lb ม., defs: [{ y ซม., lim ซม., L, cant }] } */
 function check(s, fy, f) {
   const Fb = allowBend(s, fy, f.Lb), fb = f.M * 100 / s.Zx, Fv = 0.4 * fy, fv = f.V / s.Aw, df = (f.defs || []).reduce((m, q) => !m || q.y / q.lim > m.y / m.lim ? q : m, null);
   const rb = fb / Fb, rv = fv / Fv, rd = df ? df.y / df.lim : 0, thin = s.k === 'T' && s.b / s.t > 1995 / Math.sqrt(fy), ratio = Math.max(rb, rv, rd);
   return { Fb, fb, Fv, fv, def: df, rb, rv, rd, ratio, thin, ok: ratio <= 1.0005 && !thin };
 }
-const api = { SEC, FAMILY, famOf, DEF_SEC, FY0, ES, allowBend, check };
+const api = { SEC, FAMILY, famOf, DEF_SEC, FY0, ES, allowBend, allowComp, check, checkMember };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BeamSteel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -68,12 +68,12 @@ function build(bld, opt = {}) {
     });
     roofs.forEach((r, i) => {
       const info = r.method === 'frame' ? E.roofEdges(r, { beams: L.beams, roofs }) : null; if (!o.roof && !(info && o.frame)) return;
-      const q = E.roofShape(r, roofs), cs = Math.cos(q.geom.th), up = 0.09 + 0.13 * q.geom.t + (info ? 0.17 / cs : 0);   // ยกให้ท้องหลังคา (และโครงเหล็ก) พ้นมุมบนของคาน
+      const q = E.roofShape(r, roofs), cs = Math.cos(q.geom.th), sz = k => { const s = info.auto ? E.roofSec(r, k) : null; return s ? [s.B / 1000, s.d / 1000] : { purlin: [0.05, 0.05], ridge: [0.05, 0.05], rafter: [0.06, 0.1], hip: [0.08, 0.13], tie: [0.05, 0.05], post: [0.05, 0.05] }[k]; }, up = 0.09 + 0.13 * q.geom.t + (info ? (sz('purlin')[1] + sz('rafter')[1] + 0.02) / cs : 0);   // ยกให้ท้องหลังคา (และโครงเหล็ก) พ้นมุมบนของคาน
       const W = (p, d = 0) => [p[0], top + up + p[2] + d, p[1]], c = sel('roof', i) ? COL.sel : COL.roof, a = o.clear || (info && o.frame) ? 0.35 : 1, th = 0.07;   // มีโครงเหล็ก: ผืนหลังคาโปร่งให้เห็นโครง
       if (info && o.frame) info.frame.members.forEach(m => {   // แปใต้วัสดุมุง จันทันใต้แป ; ขื่อและดั้งวางเหนือคาน
-        const s = sel('roof', i) ? COL.sel : null, F = { purlin: [0.05, 0.05, th], ridge: [0.05, 0.05, th], rafter: [0.06, 0.1, th + 0.05 / cs], hip: [0.08, 0.13, th + 0.05 / cs] }[m.k];
+        const s = sel('roof', i) ? COL.sel : null, z = sz(m.k), F = m.k === 'tie' || m.k === 'post' ? null : [...z, m.k === 'purlin' || m.k === 'ridge' ? th : th + sz('purlin')[1] / cs];
         if (F) bar(W(m.a), W(m.b), F[0], F[1], F[2], s || (m.k === 'ridge' ? COL.purlin : COL[m.k]), it('roof', i));
-        else bar([m.a[0], top + 0.06 + m.a[2], m.a[1]], [m.b[0], m.k === 'post' ? top + up - th - 0.05 + m.b[2] : top + 0.06 + m.b[2], m.b[1]], 0.05, 0.05, 0, s || COL.tie, it('roof', i));
+        else bar([m.a[0], top + 0.06 + m.a[2], m.a[1]], [m.b[0], m.k === 'post' ? top + up - th - 0.05 + m.b[2] : top + 0.06 + m.b[2], m.b[1]], z[0], z[1], 0, s || COL.tie, it('roof', i));
       });
       if (o.roof) q.faces.forEach(f => {
         poly(f.map(p => W(p)), c, it('roof', i), a, [0, 1, 0]); poly(f.map(p => W(p, -th)), c.map(v => v * 0.8), it('roof', i), a, [0, -1, 0]);

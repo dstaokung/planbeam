@@ -550,7 +550,18 @@
      "load": true,
      "method": "frame",
      "ps": 0.33,
-     "rs": 1
+     "rs": 1,
+     "fw": "auto",
+     "ceil": 15,
+     "fy": 2400,
+     "secs": {
+      "purlin": "C75x45x2.3",
+      "ridge": "C75x45x2.3",
+      "rafter": "C125x50x2.3",
+      "hip": "2C150x50x2.3",
+      "tie": "C75x45x2.3",
+      "post": "T75x75x3.2"
+     }
     }
    ]
   }
