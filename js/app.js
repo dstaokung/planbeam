@@ -272,6 +272,10 @@ function draw() {
   m.columns.forEach((c, i) => { if (!c.P) return; const [x, y] = W2S(c.x, c.y); uo += tri(x, y, c.P < 0);
     labels.push({ pri: 2, text: `P เสา=${fmt(c.P)}`, size: 10.5, weight: 700, fill: UC, tag: `data-t="col" data-i="${i}" style="cursor:pointer"`, must: true,
       cands: [{ x: x + 14, y: y - 20, anchor: 'start' }, { x: x - 14, y: y - 20, anchor: 'end' }, { x: x + 14, y: y + 28, anchor: 'start' }, { x: x - 14, y: y + 28, anchor: 'end' }] }); });
+  // แรงจากเสาดั้งรับอกไก่ลงคาน
+  if (res && S.show.R) res.roofs.forEach(r => { if (r.frame && r.roof.load !== false) r.frame.posts.forEach(p => { const [x, y] = W2S(p.x, p.y);
+    labels.push({ pri: 2, text: `ดั้ง P=${fmt(p.P)}`, size: 10.5, weight: 700, fill: p.on ? '#1f7a3a' : '#c00', tag: `data-t="roof" data-i="${m.roofs.indexOf(r.roof)}" style="cursor:pointer"`, must: true,
+      cands: [{ x: x + 11, y: y - 9, anchor: 'start' }, { x: x - 11, y: y - 9, anchor: 'end' }, { x: x + 11, y: y + 26, anchor: 'start' }, { x: x - 11, y: y + 26, anchor: 'end' }, { x: x + 11, y: y - 22, anchor: 'start' }, { x: x - 11, y: y - 22, anchor: 'end' }] }); }); });
   const lp = placeLabels(labels, obstacles);
   o += `<g pointer-events="none">${uo}</g>` + lp.svg; S.hiddenF = lp.hiddenF;
   // แรงจุดจากเสาชั้นบนที่ไม่มีเสาชั้นนี้รองรับ (เสาตั้งบนคาน)
@@ -287,7 +291,7 @@ function draw() {
     if (S.draft.t === 'slab' || S.draft.t === 'roof') { const [ax, ay] = W2S(S.draft.p[0], S.draft.p[1]); o += `<rect x="${Math.min(ax, mx)}" y="${Math.min(ay, my)}" width="${Math.abs(mx - ax)}" height="${Math.abs(my - ay)}" fill="#1f6feb" fill-opacity=".12" stroke="#1f6feb" stroke-dasharray="6 4"/>`; }
   }
   // เสาดั้งรับอกไก่ (วาดทับเสาและคาน) สีแดง = ลอย ไม่มีคานรับ
-  if (res) res.roofs.forEach(r => r.frame && r.frame.posts.forEach(p => { const [x, y] = W2S(p.x, p.y); o += `<rect x="${x - 5}" y="${y - 5}" width="10" height="10" fill="#fff" stroke="${!p.on && r.roof.load !== false ? '#e00' : '#2b9a4b'}" stroke-width="3" pointer-events="none"/>`; }));
+  if (res) res.roofs.forEach(r => r.frame && r.frame.posts.forEach(p => { const [x, y] = W2S(p.x, p.y); o += `<rect x="${x - 5}" y="${y - 5}" width="10" height="10" fill="#fff" stroke="${r.roof.load === false ? '#999' : p.on ? '#2b9a4b' : '#e00'}" stroke-width="3" pointer-events="none"/>`; }));
   if (S.mark && !S.snap) o += markSvg();
   if (S.box) {   // กรอบเลือก: ลากไปขวา = ต้องอยู่ในกรอบทั้งชิ้น (เส้นทึบ), ลากไปซ้าย = แตะกรอบก็เลือก (เส้นประ)
     const b = S.box, win = b.x1 >= b.x0;
@@ -898,6 +902,17 @@ function diagramSvg(ln) {
   return o;
 }
 
+// แรงจุดบนคานของชั้นนี้ เรียงตามแนวคาน (จันทันรวมเป็นบรรทัดเดียวต่อแนว)
+function pointTable(r) {
+  let rows = ''; const td = (v, l) => `<td${l ? ' class="l"' : ''}>${v}</td>`;
+  r.lines.forEach(ln => { const ax = ln.dir === 'H' ? 'x' : 'y', nm = `${ln.dir === 'H' ? 'y' : 'x'}=${fmt(ln.c, 2)}`, one = [...ln.points].filter(p => !p.roof).sort((a, b) => a.s - b.s), raf = ln.points.filter(p => p.roof);
+    const at = s => { const b = ln.beams.find(b => s >= b.s0 - 1e-3 && s <= b.s1 + 1e-3); return b ? b.id : ''; }, row = (id, pos, src, P, ids) => { rows += `<tr class="clk" data-beam="${esc(id)}">${td(esc(ids || id), 1)}${td(nm, 1)}${td(pos, 1)}${td(esc(src), 1)}${td(`<b>${fmt(P)}</b>`)}</tr>`; };
+    one.forEach(p => { const c = r.lines.find(l => l.name === p.from); row(p.bm || at(p.s), `${ax} ${fmt(p.s, 2)}`, p.post || p.user || p.ext ? p.from : c ? `คาน ${c.beams.map(b => b.id).join(', ')}` : p.from, p.P); });
+    [...new Set(raf.map(p => p.from))].forEach(f => { const q = raf.filter(p => p.from === f); row(q[0].bm, `${q.length} จุด`, `จันทัน ${f} (มากสุด ${fmt(Math.max(...q.map(p => p.P)))})`, q.reduce((n, p) => n + p.P, 0), [...new Set(q.map(p => p.bm))].join(', ')); }); });
+  const off = r.roofs.filter(q => q.roof.load === false && q.frame).map(q => q.roof.name);
+  return (rows ? `<h3>แรงจุดบนคาน (point load)</h3><table><tr><th class="l">คาน</th><th class="l">แนว</th><th class="l">ตำแหน่ง (ม.)</th><th class="l">มาจาก</th><th>P (กก.)</th></tr>${rows}</table><div class="note">คลิกแถวเพื่อเลือกคานและดูแผนภาพ M, V ; แรงจันทันแต่ละจุดดูได้ที่หลังคาในแท็บ “รายการที่เลือก”</div>` : '')
+    + (off.length ? `<div class="warn">หลังคา ${esc(off.join(', '))} ตั้งเป็น “ไม่คิดน้ำหนัก (แสดงรูปอย่างเดียว)” จันทันและเสาดั้งจึงไม่ถ่ายแรงลงคาน ถ้าต้องการให้ถ่ายแรง คลิกหลังคาแล้วเปลี่ยน “คิดน้ำหนักลงคาน” เป็น “คิด”</div>` : '');
+}
 function renderResults() {
   const r = S.res, el = $('#tab-results'); if (!r) { el.innerHTML = ''; return; }
   let h = '';
@@ -933,6 +948,7 @@ function renderResults() {
   h += `<h3>รายคาน</h3><table><tr><th class="l">คาน</th><th>กลุ่ม</th><th>ยาว</th><th>w สูงสุด</th><th>M+</th><th>M−</th><th>V</th></tr>`;
   r.beams.forEach(b => { h += `<tr class="clk ${selBeam && selBeam.id === b.id ? 'sel' : ''}" data-beam="${esc(b.id)}"><td class="l">${esc(b.id)}</td><td>${esc(b.group)}</td><td>${fmt(b.s1 - b.s0, 2)}</td><td>${fmt(b.wMax)}</td><td>${fmt(b.mp)}</td><td>${fmt(b.mn)}</td><td>${fmt(b.v)}</td></tr>`; });
   h += '</table>';
+  h += pointTable(r);
   h += `<h3>น้ำหนักจากพื้น</h3><table><tr><th class="l">พื้น</th><th>หนา (ซม.)</th><th>DL</th><th>LL</th><th class="l">การถ่ายน้ำหนัก</th><th>ลงคาน (กก.)</th></tr>`;
   r.slabs.forEach(s => { h += `<tr><td class="l">${esc(s.slab.name)}</td><td>${s.customDL ? '-' : fmt(s.t * 100, 1)}</td><td>${fmt(s.DL)}${s.customDL ? '*' : ''}</td><td>${fmt(s.LL)}</td><td class="l" style="font-size:11.5px">${esc(s.kind)}</td><td>${fmt(s.assigned)}</td></tr>`; });
   h += '</table><div class="note">DL, LL หน่วย กก./ตร.ม. ; * = DL กำหนดเอง</div>';
@@ -959,7 +975,7 @@ const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</
 <li><b>เลือกหลายรายการ</b>: Shift+คลิก (หรือ Ctrl+คลิก) เพิ่ม/เอาออกทีละชิ้น, Shift+ลากกรอบ: ลากไปทางขวา = เลือกเฉพาะที่อยู่ในกรอบทั้งชิ้น ลากไปทางซ้าย = แตะกรอบก็เลือก, Ctrl+A เลือกทั้งหมด แล้วแก้กลุ่ม/ขนาดคาน ผนัง ขนาดเสา ความหนาพื้น หรือลบพร้อมกันในแท็บ “รายการที่เลือก” ในคานเดี่ยวมีปุ่มเลือกทุกคานกลุ่มเดียวกัน/ขนาดเดียวกัน</li>
 <li><b>ลากย้าย</b> (เครื่องมือ “เลือก”): ลากเสาเพื่อย้าย, ลากปลายคานเพื่อยืด/หดคาน (คานนอนเลื่อนแนว x คานตั้งเลื่อนแนว y) ตำแหน่งจะ snap เข้ากริด/ปลายคาน/เสา คานที่เลือกมีจุดจับสีขาวที่ปลาย ลากได้แม้อยู่ใต้เสา ตรงมุมที่คานชนกันจะเลือกคานตามทิศที่ลาก กด Esc ระหว่างลากเพื่อยกเลิก ย้อนกลับได้ด้วย Ctrl+Z<br><small>ย้ายเฉพาะชิ้นที่ลาก คาน/เสาที่ต่ออยู่ไม่ขยับตาม</small></li>
 <li><b>ใส่แรงเอง</b>: เลือกคาน แล้วกด “+ แรงจุด P” หรือ “+ แรงแผ่บางช่วง w” ในแท็บ “รายการที่เลือก” ระยะวัดจากปลายซ้าย/ปลายบนของคาน ; เลือกเสาแล้วกรอก “แรงที่ใส่เองลงหัวเสา P” ; ค่าบวก = กดลง ค่าลบ = ยกขึ้น แสดงเป็นสีน้ำเงินในผัง</li>
-<li><b>หลังคา</b>: ไปที่ชั้นที่มีคานรับหลังคา กด <b>+ หลังคา</b> แล้วคลิกมุมสองมุมบนแนวคาน เลือกทรง (จั่ว ปั้นหยา เพิงหมาแหงน) ความลาด ชายคา และวัสดุมุงที่แท็บ “รายการที่เลือก” น้ำหนักจะลงคานให้เอง วิธีลงคานมี 2 แบบ: <b>แบ่งพื้นที่ (เร็ว)</b> ลงเป็นแรงแผ่ หรือ <b>โครงหลังคาเหล็ก</b> กรอกระยะแป จันทัน และเสาดั้ง เลือกขนาดเหล็กแต่ละชิ้น (หรือกด “เลือกขนาดเบาสุดที่ผ่านทุกชิ้น”) โปรแกรมวางโครง คิดน้ำหนักโครงจากเหล็กจริง ตรวจหน้าตัด และลงเป็นแรงจุดตามตำแหน่งจันทันและเสาดั้งรับอกไก่ (กรอบสี่เหลี่ยมเขียวในผัง สีแดง = ดั้งลอย ต้องใส่คานขื่อรับ) ถ้าเคยใส่น้ำหนักหลังคาเป็นพื้นหรือน้ำหนักเพิ่มไว้แล้ว ให้เลือก “ไม่คิด (แสดงรูปอย่างเดียว)” หรือลบของเดิมออก</li>
+<li><b>หลังคา</b>: ไปที่ชั้นที่มีคานรับหลังคา กด <b>+ หลังคา</b> แล้วคลิกมุมสองมุมบนแนวคาน เลือกทรง (จั่ว ปั้นหยา เพิงหมาแหงน) ความลาด ชายคา และวัสดุมุงที่แท็บ “รายการที่เลือก” น้ำหนักจะลงคานให้เอง วิธีลงคานมี 2 แบบ: <b>แบ่งพื้นที่ (เร็ว)</b> ลงเป็นแรงแผ่ หรือ <b>โครงหลังคาเหล็ก</b> กรอกระยะแป จันทัน และเสาดั้ง เลือกขนาดเหล็กแต่ละชิ้น (หรือกด “เลือกขนาดเบาสุดที่ผ่านทุกชิ้น”) โปรแกรมวางโครง คิดน้ำหนักโครงจากเหล็กจริง ตรวจหน้าตัด และลงเป็นแรงจุดตามตำแหน่งจันทันและเสาดั้งรับอกไก่ (กรอบสี่เหลี่ยมเขียวในผัง สีแดง = ดั้งลอย ต้องใส่คานขื่อรับ สีเทา = ไม่คิดน้ำหนัก) ดูแรงจุดทั้งหมดที่ตาราง “แรงจุดบนคาน” ในแท็บผลลัพธ์ ถ้าเคยใส่น้ำหนักหลังคาเป็นพื้นหรือน้ำหนักเพิ่มไว้แล้ว ให้เลือก “ไม่คิด (แสดงรูปอย่างเดียว)” หรือลบของเดิมออก</li>
 <li><b>3 มิติ</b>: กดปุ่ม <b>3 มิติ</b> ดูทั้งอาคาร ลาก = หมุน, Shift+ลาก = เลื่อน, ลูกกลิ้ง = ซูม, คลิกชิ้นงานเพื่อแก้ค่า เลื่อน “แยกชั้น” เพื่อดูทีละชั้น และ “บันทึกภาพ” เป็น PNG ; ชั้นที่ไม่ได้กรอกความสูงจะวาดสูง 3 ม. (ชั้นล่างสุด 1 ม.)</li>
 <li>ดูผลที่แท็บ “ผลลัพธ์” คลิกคานเพื่อดูแผนภาพ M, V</li>
 <li><b>หลายชั้น</b>: แท็บชั้นเหนือผัง (ดับเบิลคลิกเปลี่ยนชื่อ) “+ ชั้นใหม่” คัดลอกเสาจากชั้นบนสุด “⧉ คัดลอกชั้นนี้” คัดลอกทั้งชั้น ; ความสูงชั้นและการเลื่อน/ลบชั้นอยู่ในแท็บข้อมูลทั่วไป ; เสาต่อกันด้วยตำแหน่ง เสาชั้นบนที่ไม่มีเสารองรับเป็นแรงจุดลงคาน (ลูกศรสีส้ม)</li>

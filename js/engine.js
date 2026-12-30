@@ -772,7 +772,7 @@
           let kg = 0;
           ed.pts.forEach(p => {
             const bm = beams.find(b => b.dir === ed.o && near(b.c, ed.c) && p.s >= b.s0 - EPS && p.s <= b.s1 + EPS);
-            if (bm) { bm.line.points.push({ s: p.s, P: p.P, from: nm, roof: true }); totalExternal += p.P; info.assigned += p.P; } else kg += p.P;
+            if (bm) { { const ps = info.frame && info.frame.posts.find(z => z.on && near(ed.o === 'H' ? z.x : z.y, p.s) && near(ed.o === 'H' ? z.y : z.x, ed.c)); bm.line.points.push(Object.assign({ s: p.s, P: p.P, from: ps ? `เสาดั้ง ${nm}` : nm, bm: bm.id }, ps ? { post: true } : { roof: true })); } totalExternal += p.P; info.assigned += p.P; } else kg += p.P;
           });
           if (kg > 1e-6) {
             lost += kg; info.missing.push({ o: ed.o, c: ed.c, segs: uncovered(model, ed.o === 'H', ed.c, ed.a, ed.b), lost: kg });

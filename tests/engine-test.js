@@ -252,9 +252,9 @@ const G = (r, name) => r.groups[name];
   ok('defaultBuilding มี 1 ชั้น', E.defaultBuilding().levels.length === 1);
 }
 
-// 21) ตัวอย่างบ้าน 2 ชั้น เทียบกับค่าคิดมือ
+// 21) บ้าน 2 ชั้น เทียบกับค่าคิดมือ (หลังคาใส่เป็นพื้นจำลองให้ตัวเลขลงตัว)
 {
-  const n = E.normalizeBuilding(require('../examples/two-storey-house.json')), r = E.analyzeBuilding(n.building);
+  const n = E.normalizeBuilding(require('./data/two-storey-hand.json')), r = E.analyzeBuilding(n.building);
   const [g, u, f] = r.levels, bm = (l, id) => l.beams.find(b => b.id === id), own = l => l.totalExternal - l.ext.reduce((s, e) => s + e.P, 0);
   ok('บ้าน 2 ชั้น: 3 ระดับ ไม่มีหมายเหตุ สมดุล', r.levels.length === 3 && n.notes.length === 0 && r.warnings.length === 0);
   // พื้นห้องน้ำ 2×3 สองทาง w=500: สั้น 500×2/3 ยาว (500×2/3)(3−(2/3)²)/2
@@ -506,15 +506,17 @@ const G = (r, name) => r.groups[name];
   const go = n => { const x = E.normalizeBuilding(JSON.parse(JSON.stringify(require(`../examples/${n}.json`)))); return { notes: x.notes, r: E.analyzeBuilding(x.building) }; };
   ['two-storey-house', 'roof-house', 'steel-roof-house'].forEach(n => { const { notes, r } = go(n), rf = r.levels.flatMap(l => l.roofs);
     const ws = r.levels.flatMap(l => l.warnings);
-    // บ้าน 2 ชั้นมีคำเตือนแรงยกที่เสา P2 อยู่แล้ว (แนว x=8 ช่วงข้างเคียงยาวกว่า) ไม่เกี่ยวกับโครงหลังคา
-    ok(`ตัวอย่าง ${n}: ไม่มีคำเตือนใหม่`, !notes.length && !r.warnings.length && (n === 'two-storey-house' ? ws.length === 1 && ws[0].includes('แรงยกขึ้น') && ws[0].includes('P2') : !ws.length)); ok(`ตัวอย่าง ${n}: มีโครงหลังคา`, rf.length > 0 && rf.every(q => q.frame && q.frame.members.length > 20)); });
-  ok('ตัวอย่างคานเหล็ก: ผ่านทุกตัว', go('steel-roof-house').r.levels[1].beams.every(b => b.steel && b.steel.ok)); eq('ตัวอย่างบ้าน 2 ชั้น: ฐานรากเท่าเดิม', go('two-storey-house').r.footing, 126726, 1);
+    // บ้าน 2 ชั้น: แรงยกรายแนวที่เสา P1 P2 (ช่วงสั้น 1.5 ม. ข้างช่วงยาวที่รับดั้ง) แต่แรงรวมที่เสายังกดลง
+    ok(`ตัวอย่าง ${n}: ไม่มีคำเตือนใหม่`, !notes.length && !r.warnings.length && (n === 'two-storey-house' ? ws.length === 2 && ws.every(w => w.includes('แรงยกขึ้น') && /เสา P[12]/.test(w)) && r.levels[2].columns.every(c => c.R > 0) : !ws.length)); ok(`ตัวอย่าง ${n}: มีโครงหลังคา`, rf.length > 0 && rf.every(q => q.frame && q.frame.members.length > 20)); });
+  ok('ตัวอย่างคานเหล็ก: ผ่านทุกตัว', go('steel-roof-house').r.levels[1].beams.every(b => b.steel && b.steel.ok)); { const r = go('two-storey-house').r, f = r.levels[2], ln = f.lines.find(l => l.dir === 'V' && l.c === 4), p = ln.points.find(q => q.post), i = f.roofs[0];
+    ok('บ้าน 2 ชั้น: ดั้งลงคาน R9 เป็นแรงจุดกลางช่วง', p && p.bm === 'R9' && Math.abs(p.s - 2.75) < 1e-9 && Math.abs(p.P - i.frame.posts[1].P) < 1e-9 && p.P > 1000); eq('บ้าน 2 ชั้น: หลังคาลงคานครบ', f.roofs.reduce((n, q) => n + q.assigned - q.w * q.area, 0), 0, 0.01);
+    eq('บ้าน 2 ชั้น: แรงจุดรวม = แรงหลังคา', f.lines.reduce((n, l) => n + l.points.filter(q => q.post || q.roof).reduce((m, q) => m + q.P, 0), 0), f.roofs.reduce((n, q) => n + q.assigned, 0), 0.01); eq('บ้าน 2 ชั้น: อาคารสมดุล', r.footing, r.total, 0.01); }
 }
 
 // 26) ภาพ 3 มิติ: ตำแหน่ง ระดับ และการเลือกชิ้นงาน
 {
   const V = require('../js/view3d.js'), b = E.normalizeBuilding(JSON.parse(JSON.stringify(require('../examples/two-storey-house.json')))).building;
-  const f0 = E.analyzeBuilding(b); eq('บ้าน 2 ชั้น: รูปหลังคาไม่เปลี่ยนแรงลงฐานราก', f0.footing, 126726, 1);
+  { const c = E.normalizeBuilding(JSON.parse(JSON.stringify(require('./data/two-storey-hand.json')))).building; eq('บ้าน 2 ชั้น: หลังคาไม่คิดน้ำหนัก ไม่เปลี่ยนแรงลงฐานราก', E.analyzeBuilding(c).footing, 126726, 1); }
   ok('3D: ระดับชั้น 1, 4, 7 ม.', V.levelZ(b).map(z => z.top).join() === '1,4,7');
   const s = V.build(b); ok('3D: พิกัดครบไม่มี NaN', s.tris.length > 500 && s.tris.every(t => t.p.every(p => p.every(Number.isFinite)) && t.n.every(Number.isFinite)));
   ok('3D: หลังคาสูงเหนือคานบนสุด', s.max[1] > 8.5 && V.build(b, { roof: false, frame: false }).max[1] < 7.1);
