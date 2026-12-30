@@ -123,8 +123,8 @@
     {"name":"RF4","type":"precast","dir":"Y","x1":4,"y1":4,"x2":8,"y2":5.5,"DL":70,"LL":50}
    ],
    "roofs": [
-    {"name": "หลังคาหลัก", "ridge": "X", "x1": 0, "y1": 0, "x2": 8, "y2": 5.5, "oh": 0.8, "type": "gable", "slope": 30, "cover": 50, "frame": 20, "LL": 50, "support": "ends", "flip": false, "load": false},
-    {"name": "หลังคาปีก", "ridge": "Y", "x1": 0, "y1": 5.5, "x2": 4, "y2": 7, "oh": 0.8, "type": "gable", "slope": 30, "cover": 50, "frame": 20, "LL": 50, "support": "ends", "flip": false, "load": false}
+    {"name": "หลังคาหลัก", "ridge": "X", "x1": 0, "y1": 0, "x2": 8, "y2": 5.5, "oh": 0.8, "type": "gable", "slope": 30, "cover": 50, "frame": 20, "LL": 50, "support": "ends", "flip": false, "load": false, "method": "frame"},
+    {"name": "หลังคาปีก", "ridge": "Y", "x1": 0, "y1": 5.5, "x2": 4, "y2": 7, "oh": 0.8, "type": "gable", "slope": 30, "cover": 50, "frame": 20, "LL": 50, "support": "ends", "flip": false, "load": false, "method": "frame"}
    ]
   }
  ]

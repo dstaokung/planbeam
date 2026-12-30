@@ -441,13 +441,23 @@ const G = (r, name) => r.groups[name];
   const nm = E.normalizeModel({ beams: [st('A', 0, 0, 1, 0, { sec: 'zzz', fy: -1, Lb: '' }), { id: 'R', x1: 0, y1: 1, x2: 1, y2: 1, mat: 'wood' }] }); ok('เหล็ก: normalize', nm.model.beams[0].sec === 'H200x100' && nm.model.beams[0].fy === undefined && nm.model.beams[0].cont === false && nm.model.beams[1].mat === undefined && nm.notes.length === 2);
 }
 
+// 25d) ตัวอย่างทุกไฟล์: โหลดสะอาด สมดุล และตัวอย่างหลังคามีโครงเหล็ก
+{
+  const go = n => { const x = E.normalizeBuilding(JSON.parse(JSON.stringify(require(`../examples/${n}.json`)))); return { notes: x.notes, r: E.analyzeBuilding(x.building) }; };
+  ['two-storey-house', 'roof-house', 'steel-roof-house'].forEach(n => { const { notes, r } = go(n), rf = r.levels.flatMap(l => l.roofs);
+    const ws = r.levels.flatMap(l => l.warnings);
+    // บ้าน 2 ชั้นมีคำเตือนแรงยกที่เสา P2 อยู่แล้ว (แนว x=8 ช่วงข้างเคียงยาวกว่า) ไม่เกี่ยวกับโครงหลังคา
+    ok(`ตัวอย่าง ${n}: ไม่มีคำเตือนใหม่`, !notes.length && !r.warnings.length && (n === 'two-storey-house' ? ws.length === 1 && ws[0].includes('แรงยกขึ้น') && ws[0].includes('P2') : !ws.length)); ok(`ตัวอย่าง ${n}: มีโครงหลังคา`, rf.length > 0 && rf.every(q => q.frame && q.frame.members.length > 20)); });
+  ok('ตัวอย่างคานเหล็ก: ผ่านทุกตัว', go('steel-roof-house').r.levels[1].beams.every(b => b.steel && b.steel.ok)); eq('ตัวอย่างบ้าน 2 ชั้น: ฐานรากเท่าเดิม', go('two-storey-house').r.footing, 126726, 1);
+}
+
 // 26) ภาพ 3 มิติ: ตำแหน่ง ระดับ และการเลือกชิ้นงาน
 {
   const V = require('../js/view3d.js'), b = E.normalizeBuilding(JSON.parse(JSON.stringify(require('../examples/two-storey-house.json')))).building;
   const f0 = E.analyzeBuilding(b); eq('บ้าน 2 ชั้น: รูปหลังคาไม่เปลี่ยนแรงลงฐานราก', f0.footing, 126726, 1);
   ok('3D: ระดับชั้น 1, 4, 7 ม.', V.levelZ(b).map(z => z.top).join() === '1,4,7');
   const s = V.build(b); ok('3D: พิกัดครบไม่มี NaN', s.tris.length > 500 && s.tris.every(t => t.p.every(p => p.every(Number.isFinite)) && t.n.every(Number.isFinite)));
-  ok('3D: หลังคาสูงเหนือคานบนสุด', s.max[1] > 8.5 && V.build(b, { roof: false }).max[1] < 7.1);
+  ok('3D: หลังคาสูงเหนือคานบนสุด', s.max[1] > 8.5 && V.build(b, { roof: false, frame: false }).max[1] < 7.1);
   const cam = V.fitCam(s, { yaw: 0.6, pitch: 0.45, t: [0, 0, 0], d: 1 }, 1.5), at = p => { const q = V.project(V.camera(cam, 900, 600).M, p, 900, 600); return V.pick(s, cam, q[0], q[1], 900, 600); };
   ok('3D: คลิกหลังคาได้หลังคา', at([6, 7.08 + 1.25 * Math.tan(Math.PI / 6), 4.25]).t === 'roof'); ok('3D: ทุกจุดของแบบอยู่ในภาพ', s.tris.every(t => t.p.every(p => { const q = V.project(V.camera(cam, 900, 600).M, p, 900, 600); return q && q[0] > 0 && q[0] < 900 && q[1] > 0 && q[1] < 600; })));
   { const fb = JSON.parse(JSON.stringify(require('../examples/roof-house.json'))); fb.levels[1].roofs[0].method = 'frame'; const B2 = E.normalizeBuilding(fb).building, on = V.build(B2), off = V.build(B2, { frame: false });
