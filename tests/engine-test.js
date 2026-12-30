@@ -469,6 +469,29 @@ const G = (r, name) => r.groups[name];
   ok('อ่านไฟล์: ขนาดเหล็กไม่รู้จัก', E.normalizeModel({ beams: [], roofs: [{ x1: 0, y1: 0, x2: 4, y2: 4, secs: { rafter: 'zz' } }] }).notes.length === 1);
 }
 
+// 25f) คัดลอก/กลับด้าน สร้างจากกริด และตำแหน่งของคำเตือน
+{
+  ok('ระยะช่วง: อ่านได้หลายแบบ', JSON.stringify([E.parseSpans('4, 3.5 4'), E.parseSpans('3@4'), E.parseSpans('2x3 1.5')]) === '[[4,3.5,4],[4,4,4],[3,3,1.5]]'); ok('ระยะช่วง: ผิดรูปแบบ', ['', '4 a', '0', '-3', '4..5', '99@4'].every(t => E.parseSpans(t) === null));
+  const o = { xs: [4, 4], ys: [3, 4], levels: 2, height: 3, b: 0.2, h: 0.4, col: 0.2, slab: 'precast' }, B = E.gridBuilding(o), L = B.levels[0], R = E.analyzeBuilding(B);
+  ok('กริด: จำนวนชิ้น', B.levels.length === 2 && L.columns.length === 9 && L.beams.length === 12 && L.slabs.length === 4 && L.columns[8].id === '3C'); ok('กริด: ไม่มีคำเตือนอื่นนอกจากแรงยกรายแนว', !R.warnings.length && R.levels.every(r => r.warnings.every(t => t.includes('แรงยก'))));
+  eq('กริด: สมดุล', R.footing, R.total, 0.01); ok('กริด: ไฟล์อ่านกลับได้', E.normalizeBuilding(JSON.parse(JSON.stringify(B))).notes.length === 0);
+  // กลับด้านรอบแนวขวา: ได้สองฝั่งสมมาตร แนวกลางไม่ซ้ำ
+  const all = l => [...l.columns.map(o => ({ t: 'col', o })), ...l.beams.map(o => ({ t: 'beam', o })), ...l.slabs.map(o => ({ t: 'slab', o })), ...(l.roofs || []).map(o => ({ t: 'roof', o }))];
+  const mk = () => { const b = E.gridBuilding(Object.assign({}, o, { xs: [3, 5], levels: 1 })), l = b.levels[0]; l.beams[0].loads = [{ type: 'P', v: 1000, a: 1 }, { type: 'w', v: 200, a: 0.5, b: 2 }]; l.roofs = [{ name: 'RF1', type: 'shed', ridge: 'Y', flip: false, x1: 0, y1: 0, x2: 8, y2: 7, slope: 10, oh: 0, cover: 50, frame: 20, LL: 50, support: 'ends', load: true, method: 'area' }]; return b; };
+  const M = mk(), l = M.levels[0], model = E.levelModel(M, 0), c = E.copyItems(model, all(l), { axis: 'x', c: 8 }), r = E.analyzeBuilding(M);
+  ok('กลับด้าน: จำนวนชิ้น ข้ามแนวกลาง', l.columns.length === 15 && l.beams.length === 22 && l.slabs.length === 8 && l.roofs.length === 2 && c.skipped === 5); ok('กลับด้าน: รหัสไม่ซ้ำ', new Set(l.beams.map(b => b.id)).size === 22 && r.levels[0].warnings.every(t => !t.includes('ซ้ำกัน')));
+  { const q = l.beams.filter(b => b.loads)[1]; ok('กลับด้าน: แรงบนคานวัดจากอีกปลาย', q.loads[0].a === 2 && q.loads[1].a === 1 && q.loads[1].b === 2.5); ok('กลับด้าน: เพิงสลับด้านสูง', l.roofs[1].flip === true && l.roofs[0].flip === false); }
+  { const N = (x, y) => r.levels[0].stack.find(s => Math.abs(s.col.x - x) < 1e-6 && Math.abs(s.col.y - y) < 1e-6).N; ok('กลับด้าน: แรงเสาสมมาตร', [0, 3].every(x => [0, 3, 7].every(y => Math.abs(N(x, y) - N(16 - x, y)) < 0.01))); }
+  { const b = mk(), k = b.levels[0], n0 = E.analyzeBuilding(b).footing, d = E.copyItems(E.levelModel(b, 0), all(k), { dx: 20, dy: 0 }); ok('คัดลอก: ครบทุกชิ้น', d.skipped === 0 && k.columns.length === 18 && k.beams.length === 24); eq('คัดลอก: แรงรวมสองเท่า', E.analyzeBuilding(b).footing, 2 * n0, 0.01);
+    const e = E.copyItems(E.levelModel(b, 0), all(k), { dx: 0, dy: 0 }); ok('คัดลอกทับที่เดิม: ไม่สร้างซ้ำ', !e.added.length); }
+  // คานทับบางส่วน: สร้างเฉพาะช่วงที่ยังไม่มีคาน พร้อมแรงของช่วงนั้น
+  { const m = E.normalizeModel({ beams: [{ id: 'A1', x1: 0, y1: 0, x2: 4, y2: 0, loads: [{ type: 'P', v: 500, a: 3 }] }, { id: 'A2', x1: 6, y1: 0, x2: 8, y2: 0 }], columns: [], slabs: [] }).model; const e = E.copyItems(m, [{ t: 'beam', o: m.beams[0] }], { dx: 6, dy: 0 }), q = m.beams[2]; ok('คัดลอกทับบางส่วน', e.added.length === 1 && q.x1 === 8 && q.x2 === 10 && q.loads.length === 1 && q.loads[0].a === 1 && q.id === 'A3'); }
+  // คำเตือนมีตำแหน่ง
+  { const b = E.gridBuilding(o); b.levels[0].beams = b.levels[0].beams.filter(q => q.id !== 'B1'); const t = E.analyzeBuilding(b), z = t.levels[0], i = z.refs.findIndex(q => q && q.edge); ok('คำเตือน: ชี้พื้นและขอบ', z.refs.length === z.warnings.length && i >= 0 && z.refs[i].items.every(Boolean));
+    const g = E.gridBuilding(Object.assign({}, o, { levels: 1 })); g.levels[0].slabs = []; g.levels[0].columns = g.levels[0].columns.filter(q => q.y !== 0 || q.x !== 0); g.levels[0].beams = g.levels[0].beams.filter(q => q.id === 'B2'); g.levels[0].columns = []; const u = E.analyzeBuilding(g).levels[0]; ok('คำเตือน: ชี้คานที่ไม่มีจุดรองรับ', u.warnings.length > 0 && u.refs[0].items[0] === g.levels[0].beams[0]); }
+  { const b = E.gridBuilding(o); b.levels[0].beams.splice(0, 1); b.levels[0].slabs.forEach(q => { q.dir = 'Y'; }); const t = E.analyzeBuilding(b); ok('คำเตือนอาคาร: ชี้ชั้นและพื้น', t.lost > 0 && t.refs[t.warnings.length - 1].lv === 0 && t.refs[t.warnings.length - 1].items.length > 0); }
+}
+
 // 25d) ตัวอย่างทุกไฟล์: โหลดสะอาด สมดุล และตัวอย่างหลังคามีโครงเหล็ก
 {
   const go = n => { const x = E.normalizeBuilding(JSON.parse(JSON.stringify(require(`../examples/${n}.json`)))); return { notes: x.notes, r: E.analyzeBuilding(x.building) }; };
