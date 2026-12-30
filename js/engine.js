@@ -6,6 +6,7 @@
 (function (root) {
   'use strict';
   const EPS = 1e-3;                 // ความคลาดเคลื่อนเรขาคณิต 1 มม.
+  const STL = typeof module !== 'undefined' && module.exports ? require('./steel.js') : root.BeamSteel;
   const EI_CONST = 1;               // คานต่อเนื่องถือว่า EI คงที่ทุกช่วง (เหมือนการคิดมือ) ขนาดคานมีผลแค่น้ำหนักตัวคาน
   const near = (a, b, t = EPS) => Math.abs(a - b) <= t;
 
@@ -245,6 +246,11 @@
       if (!b || !['x1', 'y1', 'x2', 'y2'].every(k => fin(b[k]))) { notes.push(`ตัดคานลำดับที่ ${i + 1} (${b && b.id || 'ไม่มีรหัส'}): พิกัดไม่ครบ`); return; }
       const o = Object.assign({}, b, { id: str(b.id, 'B' + (i + 1)), group: str(b.group, '-'), x1: num(b.x1), y1: num(b.y1), x2: num(b.x2), y2: num(b.y2) });
       ['b', 'h'].forEach(k => { if (o[k] == null) return; if (pos(o[k])) o[k] = num(o[k]); else { notes.push(`คาน ${o.id}: ${k} = "${o[k]}" ไม่ถูกต้อง ใช้ค่าตั้งต้น`); delete o[k]; } });
+      if (o.mat === 'steel') {
+        if (!STL.SEC[o.sec]) { if (o.sec != null) notes.push(`คาน ${o.id}: ไม่รู้จักหน้าตัดเหล็ก "${o.sec}" ใช้ ${STL.SEC[STL.DEF_SEC].name}`); o.sec = STL.DEF_SEC; }
+        ['fy', 'Lb'].forEach(k => { if (o[k] == null || o[k] === '') { delete o[k]; return; } if (pos(o[k])) o[k] = num(o[k]); else { notes.push(`คาน ${o.id}: ${k} ไม่ถูกต้อง ใช้ค่าตั้งต้น`); delete o[k]; } });
+        o.cont = o.cont === true;
+      } else delete o.mat;
       if (o.extraUDL != null) { if (fin(o.extraUDL)) o.extraUDL = num(o.extraUDL); else { notes.push(`คาน ${o.id}: น้ำหนักเพิ่มไม่ถูกต้อง ใช้ 0`); delete o.extraUDL; } }
       if (o.loads != null) {
         const ls = (Array.isArray(o.loads) ? o.loads : []).flatMap(q => {
@@ -331,6 +337,19 @@
   /* ---------- วิเคราะห์คานต่อเนื่องหนึ่งแนว ----------
    * nodes: [s...] เรียงจากน้อยไปมาก; supports: Set ของ index node; pts: {idx: P ลง(+)}
    * elems: [{w, EI}] ระหว่าง node i และ i+1 */
+  // หน้าตัดเหล็กของคาน (null = คสล.) และขนาดที่ใช้แสดงผล (ม.)
+  const steelOf = b => b.mat === 'steel' ? STL.SEC[b.sec] || STL.SEC[STL.DEF_SEC] : null;
+  const beamSize = b => { const s = steelOf(b); return s ? { b: s.B / 1000, h: s.d / 1000 } : { b: b.b ?? 0.2, h: b.h ?? 0.4 }; };
+  /* การแอ่นของแนวคาน (EI คงที่): อินทิเกรต M สองครั้ง ให้จุดรองรับเป็นศูนย์ -> [{ a, b, cant, pts: [[s, EIy]] }] หน่วย กก.·ม.³ ; ลง = บวก */
+  function deflect(sol, sup) {
+    const N = 40, P = []; let y = 0, th = 0;
+    sol.elems.forEach((el, k) => { const h = (el.x1 - el.x0) / N; if (!k) P.push([el.x0, 0]);
+      for (let i = 0; i < N; i++) { const m0 = Mat(el, i * h), mm = Mat(el, (i + 0.5) * h), m1 = Mat(el, (i + 1) * h); y += th * h + h * h / 6 * (m0 + 2 * mm); th += h / 6 * (m0 + 4 * mm + m1); P.push([el.x0 + (i + 1) * h, y]); } });
+    const ss = sup.map(x => x.s).sort((a, b) => a - b), at = s => P.reduce((b, p) => Math.abs(p[0] - s) < Math.abs(b[0] - s) ? p : b)[1], z = ss[ss.length - 1], k = (at(z) - at(ss[0])) / (z - ss[0]), c = at(ss[0]);
+    const Q = P.map(([s, v]) => [s, -(v - c - k * (s - ss[0]))]), a0 = P[0][0], b0 = P[P.length - 1][0], segs = [];
+    if (ss[0] - a0 > EPS) segs.push({ a: a0, b: ss[0], cant: true }); for (let i = 0; i < ss.length - 1; i++) segs.push({ a: ss[i], b: ss[i + 1], cant: false }); if (b0 - z > EPS) segs.push({ a: z, b: b0, cant: true });
+    segs.forEach(g => { g.pts = Q.filter(p => p[0] >= g.a - EPS && p[0] <= g.b + EPS); }); return segs;
+  }
   function solveBeam(nodes, supportIdx, ptLoads, elems) {
     const n = nodes.length, nd = 2 * n;
     const K = Array.from({ length: nd }, () => new Array(nd).fill(0));
@@ -596,17 +615,24 @@
       if (s1 - s0 < EPS) { warnings.push(`คาน ${b.id}: ยาวเป็นศูนย์ (ข้าม)`); return; }
       let bw = +b.b || 0.2, bh = +b.h || 0.4;
       if (bw <= 0 || bh <= 0) { warnings.push(`คาน ${b.id}: ขนาดหน้าตัดไม่ถูกต้อง ใช้ 0.20×0.40 ม.`); bw = 0.2; bh = 0.4; }
-      const wSelf = bw * bh * L.concrete, wWall = b.wall === false ? 0 : L.wallWeight * L.wallHeight;
-      beams.push({ src: b, id: b.id, group: b.group || '-', dir, c, s0, s1, bw, bh, EI: EI_CONST,
+      const st = steelOf(b); if (st) { bw = st.B / 1000; bh = st.d / 1000; }
+      const wSelf = st ? st.w : bw * bh * L.concrete, wWall = b.wall === false ? 0 : L.wallWeight * L.wallHeight;
+      beams.push({ src: b, id: b.id, group: b.group || '-', dir, c, s0, s1, bw, bh, st, EI: EI_CONST,
         wSelf, wWall, wExtra: +b.extraUDL || 0, w: wSelf + wWall + (+b.extraUDL || 0) });
     });
     // 2) แนวคานต่อเนื่อง (รวมคานแนวเดียวกันที่ต่อชนกัน)
-    const lines = [];
+    //    คานเหล็กที่ไม่ได้เลือก "ต่อเนื่อง" เป็นคานช่วงเดียว: ตัดแนวที่จุดรองรับ (เสาหรือคานตั้งฉาก) ยกเว้นปลายอีกข้างลอย (คานยื่น)
+    const lines = [], supAt = (o, s) => (model.columns || []).some(q => near(o.dir === 'H' ? q.y : q.x, o.c) && near(o.dir === 'H' ? q.x : q.y, s)) || beams.some(q => q.dir !== o.dir && near(q.c, s) && o.c >= q.s0 - EPS && o.c <= q.s1 + EPS);
+    const pinned = (p, q, bs) => {
+      if (!(p.st && !p.src.cont) && !(q.st && !q.src.cont) || !near(p.s1, q.s0) || !supAt(p, p.s1)) return false;
+      const held = (o, s) => supAt(o, s) || bs.some(x => x !== o && near(x.c, o.c) && (near(x.s0, s) || near(x.s1, s)));
+      return held(p, p.s0) && held(q, q.s1);
+    };
     ['H', 'V'].forEach(dir => {
       const bs = beams.filter(b => b.dir === dir).sort((p, q) => p.c - q.c || p.s0 - q.s0);
       let cur = null;
       bs.forEach(b => {
-        if (cur && near(cur.c, b.c) && b.s0 <= cur.s1 + EPS) { cur.beams.push(b); cur.s1 = Math.max(cur.s1, b.s1); }
+        if (cur && near(cur.c, b.c) && b.s0 <= cur.s1 + EPS && !pinned(cur.beams[cur.beams.length - 1], b, bs)) { cur.beams.push(b); cur.s1 = Math.max(cur.s1, b.s1); }
         else { cur = { dir, c: b.c, s0: b.s0, s1: b.s1, beams: [b] }; lines.push(cur); }
       });
     });
@@ -786,7 +812,7 @@
       const supIdx = new Set(sup.map(x => idxOf(x.s)));
       if (supIdx.size < 2 && nodes.length > 1) {
         // รองรับจุดเดียว: ใช้ได้เฉพาะกรณีไม่มีโมเมนต์ (ไม่เสถียร)
-        warnings.push(`แนว ${ln.name}: มีจุดรองรับเพียงจุดเดียว (ไม่เสถียร)`); ln.error = 'ไม่เสถียร'; return;
+        warnings.push(`แนว ${ln.name}: มีจุดรองรับเพียงจุดเดียว (ไม่เสถียร)${ln.beams.some(b => b.st && !b.src.cont) ? ' ถ้าเป็นคานเหล็กที่ต่อเนื่องกับช่วงข้างเคียง ให้เลือก “ต่อเนื่อง” ที่คานเหล็ก' : ''}`); ln.error = 'ไม่เสถียร'; return;
       }
       const sol = solveBeam(nodes, supIdx, pt, elems);
       if (!sol) { warnings.push(`แนว ${ln.name}: โครงสร้างไม่เสถียร`); ln.error = 'ไม่เสถียร'; return; }
@@ -803,15 +829,24 @@
       ln.reactions.forEach(r => { if (r.type === 'col' && r.R < -1) warnings.push(`แนว ${ln.name}: เกิดแรงยกขึ้น ${r.R.toFixed(0)} กก. ที่เสา ${r.col.id} (แนวนี้เพียงอย่างเดียว; แรงรวมที่เสาดูในตาราง)`); });
       // แรงกระทำจุดที่คานอื่นส่งมา (บันทึกไว้สำหรับแสดงผล)
     });
+    // 6b) แนวเดียวกันมีทั้งเหล็กและ คสล. ต่อเนื่องกัน
+    lines.forEach(ln => { if (ln.beams.some(b => b.st) && ln.beams.some(b => !b.st)) warnings.push(`แนว ${ln.name}: คานเหล็กต่อเนื่องกับคาน คสล. คิด EI คงที่ตลอดแนว รอยต่อต้องออกแบบให้ถ่ายโมเมนต์ได้จริง`); });
     // 7) สรุปผลรายคาน/กลุ่ม/เสา
     const beamRes = beams.map(b => {
       const ln = b.line;
-      const r = { id: b.id, group: b.group, line: ln.name, dir: ln.dir, s0: b.s0, s1: b.s1, w: b.w, wSelf: b.wSelf + b.wWall + b.wExtra, wBeam: b.wSelf, wWall: b.wWall, wExtra: b.wExtra, bw: b.bw, bh: b.bh };
+      const r = { id: b.id, group: b.group, line: ln.name, dir: ln.dir, s0: b.s0, s1: b.s1, w: b.w, wSelf: b.wSelf + b.wWall + b.wExtra, wBeam: b.wSelf, wWall: b.wWall, wExtra: b.wExtra, bw: b.bw, bh: b.bh, sec: b.st };
       if (ln.sol) {
         const e = envelope(ln.sol.elems, b.s0, b.s1);
         r.mp = e.mp; r.mn = e.mn; r.v = e.v;
         let wm = 0; ln.sol.elems.forEach(el => { const mid = (el.x0 + el.x1) / 2; if (mid > b.s0 && mid < b.s1) wm = Math.max(wm, el.w, el.w + el.dw); });
         r.wMax = wm;
+        if (b.st) {
+          const segs = (ln.defl || (ln.defl = deflect(ln.sol, ln.sup))).filter(g => Math.min(g.b, b.s1) - Math.max(g.a, b.s0) > EPS);
+          const defs = segs.map(g => { const l = g.b - g.a; return { y: Math.max(...g.pts.filter(p => p[0] >= b.s0 - EPS && p[0] <= b.s1 + EPS).map(p => Math.abs(p[1]))) * 1e6 / (STL.ES * b.st.Ix), lim: l * 100 / (g.cant ? 180 : 360), L: l, cant: g.cant }; });
+          const fy = +b.src.fy || STL.FY0, Lb = +b.src.Lb || Math.max(...segs.map(g => g.b - g.a)), M = Math.max(r.mp, -r.mn);
+          r.steel = Object.assign({ sec: b.st, fy, Lb, M, V: r.v, cont: !!b.src.cont }, STL.check(b.st, fy, { M, V: r.v, Lb, defs }));
+          if (!r.steel.ok) warnings.push(`คานเหล็ก ${b.id} (${b.st.name}) ไม่ผ่าน: ${[r.steel.rb > 1.0005 && `หน่วยแรงดัด ${r.steel.fb.toFixed(0)} > ${r.steel.Fb.toFixed(0)} ksc`, r.steel.rv > 1.0005 && `หน่วยแรงเฉือน ${r.steel.fv.toFixed(0)} > ${r.steel.Fv.toFixed(0)} ksc`, r.steel.rd > 1.0005 && `แอ่น ${r.steel.def.y.toFixed(2)} > ${r.steel.def.lim.toFixed(2)} ซม.`, r.steel.thin && 'ผนังกล่องบางเกินเกณฑ์สำหรับ Fy นี้'].filter(Boolean).join(', ')}`);
+        }
       } else { r.mp = r.mn = r.v = NaN; r.wMax = NaN; }
       return r;
     });
@@ -821,6 +856,7 @@
       g.members.push(r.id);
       if (!isNaN(r.mp)) { g.mp = Math.max(g.mp, r.mp); g.mn = Math.min(g.mn, r.mn); g.v = Math.max(g.v, r.v); g.wMax = Math.max(g.wMax, r.wMax); }
     });
+    Object.values(groups).forEach(g => { const m = beams.filter(b => b.group === g.name); g.steel = m.length > 0 && m.every(b => b.st); if (!g.steel && m.some(b => b.st)) warnings.push(`กลุ่มคาน ${g.name} มีทั้งคาน คสล. และคานเหล็ก ควรแยกชื่อกลุ่ม เพราะค่าสูงสุดของกลุ่มใช้ออกแบบเหล็กเสริม`); });
     const colList = [...colRes.values()];
     const totalReact = colList.reduce((s, c) => s + c.R, 0);
     // ตรวจสมดุล: เสา + (คานที่ไม่ได้ลงเสา) ; ถ้ามีแนวที่คำนวณไม่ได้ ข้าม
@@ -871,6 +907,6 @@
     return pts;
   }
 
-  const api = { beamLen, sliceLoads, analyze, analyzeBuilding, normalizeBuilding, defaultBuilding, levelModel, diagram, defaultModel, normalizeModel, designParams, STEEL_FY, DEFAULT_DESIGN, DL_LIB, LL_LIB, parseLoadLines, slabEdges, slabDL, roofEdges, roofShape, ROOF_DEF, lostWhat, splitPoints, uncovered, solveBeam, near, EPS, SCHEMA };
+  const api = { STL, steelOf, beamSize, deflect, beamLen, sliceLoads, analyze, analyzeBuilding, normalizeBuilding, defaultBuilding, levelModel, diagram, defaultModel, normalizeModel, designParams, STEEL_FY, DEFAULT_DESIGN, DL_LIB, LL_LIB, parseLoadLines, slabEdges, slabDL, roofEdges, roofShape, ROOF_DEF, lostWhat, splitPoints, uncovered, solveBeam, near, EPS, SCHEMA };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BeamEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

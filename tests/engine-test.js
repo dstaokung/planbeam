@@ -414,6 +414,33 @@ const G = (r, name) => r.groups[name];
   const old = E.normalizeModel({ beams: [], roofs: [{ x1: 0, y1: 0, x2: 4, y2: 4 }, { x1: 0, y1: 0, x2: 4, y2: 4, rs: 0 }] }); ok('โครง: ไฟล์เดิมเป็นโหมดเร็ว ระยะ 0 ใช้ค่าตั้งต้น', old.model.roofs[0].method === 'area' && old.model.roofs[1].rs === 1 && old.notes.length === 1);
 }
 
+// 25c) คานเหล็กรูปพรรณ
+{
+  const G = E.STL, near1 = (n, k, w, I, Z) => { const s = G.SEC[k]; ok(`หน้าตัด ${n} ตรงตาราง (±1%)`, [[s.w, w], [s.Ix, I], [s.Zx, Z]].every(([a, b]) => Math.abs(a / b - 1) < 0.01)); };
+  near1('H200x100', 'H200x100', 21.3, 1840, 184); near1('H300x150', 'H300x150', 36.7, 7210, 481); near1('H400x200', 'H400x200', 66, 23700, 1190); near1('C150x50x20x3.2', 'C150x50x3.2', 6.76, 280, 37.4); near1('กล่อง 100x100x3.2', 'T100x100x3.2', 9.52, 187, 37.5); near1('2C', '2C150x50x3.2', 13.52, 560, 74.8);
+  const st = (id, x1, y1, x2, y2, o) => Object.assign({ id, group: 'S', x1, y1, x2, y2, wall: false, mat: 'steel', sec: 'H200x100', extraUDL: 500 }, o), c = (id, x, y) => ({ id, x, y }), M = (beams, columns) => E.normalizeModel({ loads: {}, beams, columns }).model, f = (r, id) => r.beams.find(b => b.id === id);
+  let r = E.analyze(M([st('B1', 0, 0, 4, 0)], [c('a', 0, 0), c('b', 4, 0)])), b = f(r, 'B1'), s = G.SEC.H200x100, w = 500 + s.w;
+  eq('เหล็ก: น้ำหนักรวมตัวคาน', b.w, w, 1e-9); eq('เหล็ก: fb = wL²/8/Zx', b.steel.fb, w * 16 / 8 * 100 / s.Zx, 1e-6); eq('เหล็ก: fv', b.steel.fv, w * 2 / (20 * 0.55), 1e-6);
+  eq('เหล็ก: แอ่น 5wL⁴/384EI', b.steel.def.y, 5 * (w / 100) * 400 ** 4 / (384 * G.ES * s.Ix), 1e-4); eq('เหล็ก: ยอมให้ L/360', b.steel.def.lim, 400 / 360, 1e-9);
+  // Fb คิดมือ: Lb = 400 ซม. Af = 8 ซม.² -> 843700/(400·20/8) = 843.7 ; ทาง rT ให้น้อยกว่า
+  eq('เหล็ก: Fb ลดตาม Lb', b.steel.Fb, 843.7, 1e-6); eq('เหล็ก: Lb สั้น Fb = 0.6Fy', G.allowBend(s, 2400, 0.5), 1440, 1e-9); eq('เหล็ก: กล่องไม่ลดตาม Lb', G.allowBend(G.SEC['T100x100x3.2'], 2400, 6), 1440, 1e-9);
+  ok('เหล็ก: Fb ไม่เพิ่มตาม Lb', Object.values(G.SEC).every(q => { let p = Infinity; for (let l = 0.2; l < 12; l += 0.1) { const v = G.allowBend(q, 2400, l); if (!(v > 0 && v <= p + 1e-6)) return false; p = v; } return true; }));
+  // สองช่วง: ตั้งต้นช่วงเดียว ; ต่อเนื่องเมื่อเลือก
+  const two = o => E.analyze(M([st('B1', 0, 0, 4, 0, o), st('B2', 4, 0, 8, 0, o)], [c('a', 0, 0), c('b', 4, 0), c('d', 8, 0)]));
+  r = two({}); eq('เหล็กช่วงเดียว: M+', f(r, 'B1').mp, w * 2, 0.01); eq('เหล็กช่วงเดียว: M− = 0', f(r, 'B1').mn, 0, 1e-6); eq('เหล็กช่วงเดียว: เสากลาง', r.columns[1].R, w * 4, 0.01); ok('เหล็กช่วงเดียว: สมดุล ไม่เตือน', !r.warnings.length);
+  r = two({ cont: true }); eq('เหล็กต่อเนื่อง: M− = wL²/8', f(r, 'B1').mn, -w * 2, 0.01); eq('เหล็กต่อเนื่อง: เสากลาง 1.25wL', r.columns[1].R, 1.25 * w * 4, 0.01); eq('เหล็กต่อเนื่อง: แอ่น wL⁴/184.6EI', f(r, 'B2').steel.def.y, (w / 100) * 400 ** 4 / (184.6 * G.ES * s.Ix), 0.001);
+  { const D = E.deflect(r.lines[0].sol, r.lines[0].sup); ok('แอ่น: จุดรองรับกลางเป็นศูนย์', Math.abs(D[0].pts[D[0].pts.length - 1][1]) < 1e-6 && D.length === 2); }
+  // คานยื่นปลายลอยยังต่อเนื่องเอง ; แอ่นปลายเทียบสูตร
+  r = E.analyze(M([st('B1', 0, 0, 4, 0), st('B2', 4, 0, 5, 0)], [c('a', 0, 0), c('b', 4, 0)])); ok('เหล็กยื่น: ไม่ตัดแนว', r.lines.length === 1 && !r.lines[0].error); eq('เหล็กยื่น: M−', f(r, 'B2').mn, -w / 2, 0.01); ok('เหล็กยื่น: ใช้ L/180', f(r, 'B2').steel.def.cant && Math.abs(f(r, 'B2').steel.def.lim - 100 / 180) < 1e-9);
+  { const EI = 1, L = 4, a = 1, th = w * L ** 3 / 24 - (w * a * a / 2) * L / 3, tip = w * a ** 4 / 8 - th * a, g = E.deflect(r.lines[0].sol, r.lines[0].sup).find(q => q.cant); eq('แอ่น: ปลายยื่นเทียบสูตร', g.pts[g.pts.length - 1][1] * EI, tip, 0.01); }
+  // วางบนคานหลักที่ไม่มีเสา: สองช่วงแยกกันแต่แรงลงคานหลักครบ
+  r = E.analyze(M([st('M1', 4, -3, 4, 3, { sec: 'H300x150' }), st('B1', 0, 0, 4, 0), st('B2', 4, 0, 8, 0)], [c('a', 0, 0), c('d', 8, 0), c('p', 4, -3), c('q', 4, 3)])); eq('เหล็กบนคานหลัก: ช่วงเดียว', f(r, 'B1').mn, 0, 1e-6); eq('เหล็กบนคานหลัก: แรงจุดรวม', r.lines.find(l => l.dir === 'V').points.reduce((n, p) => n + p.P, 0), w * 4, 0.01); eq('เหล็กบนคานหลัก: สมดุล', r.totalReact, r.totalExternal, 0.01);
+  // เหล็กชน คสล. และเตือน
+  r = E.analyze(M([st('B1', 0, 0, 4, 0, { cont: true, group: 'X' }), { id: 'B2', group: 'X', x1: 4, y1: 0, x2: 8, y2: 0 }], [c('a', 0, 0), c('b', 4, 0), c('d', 8, 0)])); ok('ปนกัน: เตือนแนวและกลุ่ม', r.warnings.some(q => q.includes('ถ่ายโมเมนต์')) && r.warnings.some(q => q.includes('ควรแยกชื่อกลุ่ม')) && !f(r, 'B2').steel);
+  r = E.analyze(M([st('B1', 0, 0, 8, 0)], [c('a', 0, 0), c('b', 8, 0)])); ok('ไม่ผ่าน: เตือน', !f(r, 'B1').steel.ok && r.warnings.some(q => q.includes('ไม่ผ่าน')));
+  const nm = E.normalizeModel({ beams: [st('A', 0, 0, 1, 0, { sec: 'zzz', fy: -1, Lb: '' }), { id: 'R', x1: 0, y1: 1, x2: 1, y2: 1, mat: 'wood' }] }); ok('เหล็ก: normalize', nm.model.beams[0].sec === 'H200x100' && nm.model.beams[0].fy === undefined && nm.model.beams[0].cont === false && nm.model.beams[1].mat === undefined && nm.notes.length === 2);
+}
+
 // 26) ภาพ 3 มิติ: ตำแหน่ง ระดับ และการเลือกชิ้นงาน
 {
   const V = require('../js/view3d.js'), b = E.normalizeBuilding(JSON.parse(JSON.stringify(require('../examples/two-storey-house.json')))).building;
@@ -426,6 +453,7 @@ const G = (r, name) => r.groups[name];
   { const fb = JSON.parse(JSON.stringify(require('../examples/roof-house.json'))); fb.levels[1].roofs[0].method = 'frame'; const B2 = E.normalizeBuilding(fb).building, on = V.build(B2), off = V.build(B2, { frame: false });
     ok('3D: โหมดโครงเหล็กวาดโครง ปิดได้ และพิกัดครบ', on.tris.length > off.tris.length + 500 && on.tris.every(t => t.p.every(p => p.every(Number.isFinite)) && t.n.every(Number.isFinite)));
     const own = V.build(B2, { roof: false }); ok('3D: ปิดผืนหลังคา ยังเห็นโครง', own.tris.some(t => t.item && t.item.t === 'roof')); }
+  { const q = E.normalizeBuilding(JSON.parse(JSON.stringify(require('../examples/roof-house.json')))).building; ['H200x100', 'C150x50x3.2', '2C150x50x3.2', 'T100x100x3.2'].forEach((sec, i) => Object.assign(q.levels[1].beams[i], { mat: 'steel', sec })); ok('3D: คานเหล็กพิกัดครบ', V.build(q).tris.every(t => t.p.every(p => p.every(Number.isFinite)))); }
   const e = V.build(E.defaultBuilding()); ok('3D: แบบว่างไม่ล้ม', e.min.every(Number.isFinite));
   const h = E.analyzeBuilding(E.normalizeBuilding(JSON.parse(JSON.stringify(require('../examples/roof-house.json')))).building), q = 70 / Math.cos(Math.PI / 6) + 50;
   eq('ตัวอย่างหลังคาจั่ว: รวมลงคาน', h.levels[1].roofs[0].assigned, q * 9.2 * 7.2, 1e-6); ok('ตัวอย่างหลังคาจั่ว: สมดุล ไม่มีคำเตือน', !h.warnings.length && h.levels.every(r => !r.warnings.length) && Math.abs(h.footing - h.total) < 1e-6);

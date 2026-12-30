@@ -45,9 +45,15 @@ function build(bld, opt = {}) {
       labels.push({ p: [c.x, top + 0.25, c.y], t: c.id, k: 'col', lv: li });
     });
     (L.beams || []).forEach((b, i) => {
-      const w = (b.b ?? DEF.b) / 2, h = b.h ?? DEF.h, H = Math.abs(b.y1 - b.y2) < 1e-6, x0 = Math.min(b.x1, b.x2), x1 = Math.max(b.x1, b.x2), y0 = Math.min(b.y1, b.y2), y1 = Math.max(b.y1, b.y2);
+      const st = E.steelOf(b), z = E.beamSize(b), w = z.b / 2, h = z.h, H = Math.abs(b.y1 - b.y2) < 1e-6, x0 = Math.min(b.x1, b.x2), x1 = Math.max(b.x1, b.x2), y0 = Math.min(b.y1, b.y2), y1 = Math.max(b.y1, b.y2);
       const c = sel('beam', i) ? COL.sel : o.beamColor ? hex(o.beamColor(b)).map(v => 0.35 + 0.65 * v) : COL.beam, tp = top - (H ? 0 : 0.003);
-      H ? box(x0, x1, tp - h, tp, y0 - w, y0 + w, c, it('beam', i)) : box(x0 - w, x0 + w, tp - h, tp, y0, y1, c, it('beam', i));
+      // ชิ้นส่วนตามแนวคาน: a..b = ระยะข้างจากแกน, p..q = ระดับ
+      const seg = (a, b2, p, q) => H ? box(x0, x1, p, q, y0 + a, y0 + b2, c, it('beam', i)) : box(x0 + a, x0 + b2, p, q, y0, y1, c, it('beam', i));
+      if (st && (st.k === 'H' || (st.k === 'C' && st.n !== 2))) {   // หน้าตัดเปิด: ปีกบน ปีกล่าง เอว (ซีมีขอบพับ)
+        const f = (st.tf || st.t) / 1000, t = (st.tw || st.t) / 1000, e = st.k === 'H' ? -t / 2 : -w;
+        seg(-w, w, tp - f, tp); seg(-w, w, tp - h, tp - h + f); seg(e, e + t, tp - h + f, tp - f);
+        if (st.k === 'C') { seg(w - t, w, tp - st.c / 1000, tp - f); seg(w - t, w, tp - h + f, tp - h + st.c / 1000); }
+      } else seg(-w, w, tp - h, tp);
       const wh = +(L.loads && L.loads.wallHeight) || 0;
       if (o.wall && b.wall !== false && wh > 0) {
         const lim = Z[li + 1] && o.only == null ? Math.min(top + wh, Z[li + 1].top - 0.3) : top + wh;
