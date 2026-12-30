@@ -286,6 +286,8 @@ function draw() {
     if (S.draft.t === 'beam') { const [ax, ay] = W2S(S.draft.p[0], S.draft.p[1]); o += `<line x1="${ax}" y1="${ay}" x2="${mx}" y2="${my}" stroke="#1f6feb" stroke-width="3" stroke-dasharray="6 4"/>`; }
     if (S.draft.t === 'slab' || S.draft.t === 'roof') { const [ax, ay] = W2S(S.draft.p[0], S.draft.p[1]); o += `<rect x="${Math.min(ax, mx)}" y="${Math.min(ay, my)}" width="${Math.abs(mx - ax)}" height="${Math.abs(my - ay)}" fill="#1f6feb" fill-opacity=".12" stroke="#1f6feb" stroke-dasharray="6 4"/>`; }
   }
+  // เสาดั้งรับอกไก่ (วาดทับเสาและคาน) สีแดง = ลอย ไม่มีคานรับ
+  if (res) res.roofs.forEach(r => r.frame && r.frame.posts.forEach(p => { const [x, y] = W2S(p.x, p.y); o += `<rect x="${x - 5}" y="${y - 5}" width="10" height="10" fill="#fff" stroke="${!p.on && r.roof.load !== false ? '#e00' : '#2b9a4b'}" stroke-width="3" pointer-events="none"/>`; }));
   if (S.mark && !S.snap) o += markSvg();
   if (S.box) {   // กรอบเลือก: ลากไปขวา = ต้องอยู่ในกรอบทั้งชิ้น (เส้นทึบ), ลากไปซ้าย = แตะกรอบก็เลือก (เส้นประ)
     const b = S.box, win = b.x1 >= b.x0;
@@ -298,7 +300,7 @@ function draw() {
   if (sw) {
     const bad = res ? res.slabs.concat(res.roofs).filter(q => q.missing.length) : [], nmOf = a => a.map(q => (q.slab || q.roof).name).join(', '), bs = bad.filter(q => q.slab), br = bad.filter(q => q.roof);
     sw.hidden = !bad.length; sw.classList.toggle('lost', !!(res && res.lost > 0.5));
-    sw.textContent = bad.length ? `⚠ ${[bs.length && 'พื้น ' + nmOf(bs), br.length && 'หลังคา ' + nmOf(br)].filter(Boolean).join(' และ ')}: ขอบไม่มีคาน (เส้นประในผัง)` + (res.lost > 0.5 ? ` น้ำหนัก${E.lostWhat(res)} ${fmt(res.lost)} กก. หายไป ผลคำนวณน้อยกว่าจริง` : '') : '';
+    sw.textContent = bad.length ? `⚠ ${[bs.length && 'พื้น ' + nmOf(bs), br.length && 'หลังคา ' + nmOf(br)].filter(Boolean).join(' และ ')}: ${[bad.some(q => q.missing.some(e => !e.post)) && 'ขอบไม่มีคาน', bad.some(q => q.missing.some(e => e.post)) && 'เสาดั้งลอย ต้องใส่คานขื่อรับ'].filter(Boolean).join(' และ')} (เส้นประในผัง)` + (res.lost > 0.5 ? ` น้ำหนัก${E.lostWhat(res)} ${fmt(res.lost)} กก. หายไป ผลคำนวณน้อยกว่าจริง` : '') : '';
   }
   const hm = $('#hintM'); if (hm) { hm.hidden = !S.hiddenF; hm.textContent = S.hiddenF ? `ซ่อนค่าแรง ${S.hiddenF} คานเพราะที่ไม่พอ (ซูมเข้าเพื่อดู)` : ''; }
 }
@@ -779,10 +781,10 @@ function renderRoof(el, q) {
     <label>วัสดุมุง</label><select id="p_cov">${opt('', 'กำหนดเอง', !known)}${lib.map(x => opt(x.k, `${esc(x.name)} (${x.v})`, known === x)).join('')}</select>
     ${field('น้ำหนักวัสดุมุง (กก./ตร.ม.)', 'p_cover', q.cover, 'number', 1)}${au ? field('ฝ้า+โครงคร่าว (กก./ตร.ม. พื้นที่ราบ)', 'p_ceil', q.ceil, 'number', 1) : field('โครงหลังคา+ฝ้า (กก./ตร.ม.)', 'p_frame', q.frame, 'number', 1)}${field('LL (กก./ตร.ม. พื้นที่ราบ)', 'p_rLL', q.LL, 'number', 1)}
     <label>วิธีลงคาน</label><select id="p_method">${opt('area', 'แบ่งพื้นที่ (เร็ว) ลงเป็นแรงแผ่', q.method !== 'frame')}${opt('frame', 'โครงหลังคาเหล็ก ลงเป็นแรงจุดที่จันทัน', q.method === 'frame')}</select>
-    ${q.method === 'frame' ? field('ระยะแปไม่เกิน (ม. ตามลาด)', 'p_ps', q.ps) + field('ระยะจันทันไม่เกิน (ม.)', 'p_rs', q.rs, 'number', 0.1)
+    ${q.method === 'frame' ? field('ระยะแปไม่เกิน (ม. ตามลาด)', 'p_ps', q.ps) + field('ระยะจันทันไม่เกิน (ม.)', 'p_rs', q.rs, 'number', 0.1) + (q.type === 'shed' ? '' : field('ระยะเสาดั้งไม่เกิน (ม.)', 'p_pp', q.pp, 'number', 0.1))
       + `<label>น้ำหนักโครงเหล็ก</label><select id="p_fw">${opt('auto', 'คิดจากขนาดเหล็กที่เลือก', au)}${opt('manual', 'กรอกเอง (กก./ตร.ม.)', !au)}</select>`
       + (au && info && info.frame ? Object.keys(MNAME).filter(k => info.frame.sum[k]).map(k => `<label>ขนาด${MNAME[k]}</label><select data-rsec="${k}">${secOpts(E.roofSec(q, k).key)}</select>`).join('') + field('Fy (ksc)', 'p_rfy', q.fy, 'number', 50) : '') : ''}
-    ${hip ? '' : `<label>ลงคานแนวไหน</label><select id="p_sup">${opt('ends', 'คานริมสองข้าง (โครงถัก/จันทันพาดเต็มช่วง)', q.support !== 'all')}${opt('all', 'ทุกคานที่ขนานสัน (มีเสาดั้งรับกลาง)', q.support === 'all')}</select>`}</div>`;
+    ${hip ? '' : `<label>ลงคานแนวไหน</label><select id="p_sup">${opt('ends', q.method !== 'frame' ? 'คานริมสองข้าง (โครงถัก/จันทันพาดเต็มช่วง)' : q.type === 'gable' ? 'คานอะเสสองข้าง + ดั้งรับอกไก่' : 'คานริมสองข้าง', q.support !== 'all')}${opt('all', q.method === 'frame' && q.type === 'gable' ? 'เพิ่มเสารับจันทันบนทุกคานที่ขนานสัน' : 'ทุกคานที่ขนานสัน (มีเสารับกลาง)', q.support === 'all')}</select>`}</div>`;
   if (info) h += `<div class="${info.missing.length ? 'warn lost' : 'ok'}">${roofCalc(info)}</div>`;
   if (info && info.check) h += `<details class="chk2" id="p_chk" ${S.chkOpen || !Object.values(info.check).every(c => c.ok) ? 'open' : ''}><summary>ตรวจขนาดเหล็กเบื้องต้น: ${Object.values(info.check).every(c => c.ok) ? 'ผ่านทุกชิ้น' : '<b class="neg">มีชิ้นที่ไม่ผ่าน</b>'}</summary>${roofChkTable(info)}<div class="btnrow"><button id="p_rpick" title="ลองทุกขนาดในชนิดหน้าตัดที่เลือกอยู่ แล้วเลือกตัวเบาที่สุดที่ผ่านของแต่ละชิ้น">เลือกขนาดเบาสุดที่ผ่านทุกชิ้น</button></div></details>`;
   if (info && info.frame && info.edges.length) h += `<div class="ptl">${roofPtTable(info)}</div><p class="note">ระยะแปทั่วไป: กระเบื้องซีแพค 0.32–0.34 ม. ลอนคู่ประมาณ 1.0 ม. Metal Sheet 1.0–1.5 ม. (ตรวจกับผู้ผลิต) โปรแกรมแบ่งระยะให้เท่ากันไม่เกินค่าที่กรอก</p>`;
@@ -799,7 +801,7 @@ function renderRoof(el, q) {
   if ($('#p_ceil')) num('p_ceil', 'ceil', { min0: true }); if ($('#p_rfy')) num('p_rfy', 'fy', { pos: true });
   el.querySelectorAll('[data-rsec]').forEach(x => x.onchange = () => put(() => { q.secs = Object.assign({}, q.secs, { [x.dataset.rsec]: x.value }); }));
   if ($('#p_chk')) $('#p_chk').querySelector('summary').onclick = () => { S.chkOpen = !$('#p_chk').open; };
-  if ($('#p_rpick')) $('#p_rpick').onclick = () => { let ok; put(() => { ok = pick(); }); if (!ok) alert(NG); }; if ($('#p_ps')) { num('p_ps', 'ps', { least: 0.1 }); num('p_rs', 'rs', { least: 0.1 }); }
+  if ($('#p_rpick')) $('#p_rpick').onclick = () => { let ok; put(() => { ok = pick(); }); if (!ok) alert(NG); }; if ($('#p_ps')) { num('p_ps', 'ps', { least: 0.1 }); num('p_rs', 'rs', { least: 0.1 }); if ($('#p_pp')) num('p_pp', 'pp', { least: 0.1 }); }
   $('#p_rload').onchange = e => put(() => { q.load = e.target.value === '1'; });
   $('#p_cov').onchange = e => { const x = lib.find(a => a.k === e.target.value); if (x) put(() => { q.cover = x.v; q.coverK = x.k; }); };
   num('p_slope', 'slope', { min0: true, max: 75 }); [['p_oh', 'oh'], ['p_cover', 'cover'], ...(au ? [] : [['p_frame', 'frame']]), ['p_rLL', 'LL']].forEach(a => num(a[0], a[1], { min0: true }));
@@ -808,12 +810,12 @@ function renderRoof(el, q) {
 const roofEdgeTxt = (info, f = fmt) => info.edges.map(e => `${e.o === 'H' ? 'y' : 'x'}=${f(e.c, 2)}: ` + (e.pts ? `${e.pts.length} จุด รวม ${f(e.W)} กก. (มากสุด ${f(Math.max(...e.pts.map(p => p.P)))})` : e.prof ? `${e.trap ? 'คางหมู' : 'สามเหลี่ยม'}ยอด ${f(e.peak)}${e.eave > 0.5 ? ' + ชายคา ' + f(e.eave) : ''}` : f(e.q))).join(', ');
 const PRELIM = 'ผลตรวจขนาดเหล็กเป็นการตรวจเบื้องต้น วิศวกรต้องตรวจสอบก่อนนำไปใช้ ; ';
 const STEEL_NOTE = PRELIM + 'คานเหล็ก: fb = M/Zx เทียบ Fb ไม่เกิน 0.6Fy (หน้าตัด H ลดตามระยะค้ำข้าง Lb ด้วยสูตร AISC ASD, ตัวซีเดี่ยวตาม AISI ASD, Cb = 1) ; fv = V/(d·tw) เทียบ 0.4Fy ; แอ่นจาก DL+LL ทั้งหมด E = 2.04×10⁶ ksc ไม่เกิน L/360 (คานยื่น L/180) ถือว่าจุดรองรับไม่ทรุด ; ไม่ได้ตรวจรอยต่อ แผ่นเสริม แรงกดเฉพาะจุด แรงบิด และแรงลม';
-const MNAME = { purlin: 'แป', ridge: 'อกไก่', rafter: 'จันทัน', hip: 'ตะเข้สัน', tie: 'ขื่อ', post: 'ดั้ง' };
+const MNAME = { purlin: 'แป', ridge: 'อกไก่', rafter: 'จันทัน', hip: 'ตะเข้สัน', post: 'ดั้ง' };
 const memTxt = (fr, f = fmt) => Object.keys(MNAME).filter(k => fr.sum[k]).map(k => `${MNAME[k]} ${fr.sum[k].n} ท่อน ${f(fr.sum[k].l, 1)} ม.`).join(' ; ');
 // ตารางแรงจุดแต่ละตำแหน่งบนคาน
-const roofPtTable = (info, f = fmt) => `<table><thead><tr><th class="l">แนวคาน</th><th class="l">ตำแหน่ง (ม.): แรงจุด (กก.)</th><th>รวม (กก.)</th></tr></thead>${info.edges.map(e => `<tr><td class="l">${e.o === 'H' ? 'y' : 'x'}=${f(e.c, 2)}</td><td class="l" style="font-size:11px">${e.pts.map(p => `${e.o === 'H' ? 'x' : 'y'} ${f(p.s, 2)}: <b>${f(p.P)}</b>`).join(' ; ')}</td><td>${f(e.W)}</td></tr>`).join('')}</table>`;
-const FRAME_NOTE = 'โครงหลังคาเหล็ก: แปรับน้ำหนักตามระยะแป ส่งลงจันทันเป็นคานช่วงเดียว (รวมปลายยื่น) จันทันส่งลงคานเป็นแรงจุดด้วยสมดุล ; จั่วที่ลงคานริมสองข้างคิดเป็นจันทันคู่มีขื่อ ; ปั้นหยา: จันทันสั้นส่งปลายบนลงตะเข้สัน ตะเข้สันส่งลงมุม (แบ่งคานสองตัวเท่ากัน) และหัวสัน หัวสันรับด้วยโครงหลักลงคานด้านยาวข้างละครึ่ง ; น้ำหนักโครงคิดจากขนาดและความยาวเหล็กที่เลือก เฉลี่ยลงทั้งผืน (หรือใช้ค่า กก./ตร.ม. ที่กรอกเอง)';
-const ROOF_NOTE = PRELIM + 'ตรวจโครงหลังคาแบบ WSD จาก DL+LL: แปดัดสองแกน (น้ำหนักแยกตามความลาด) ; จันทันและตะเข้สันรับดัด + อัด fa/Fa + fb/(Fb(1−fa/F′e)) ค้ำข้างด้วยแป ; ขื่อรับแรงดึงจากการถีบของจันทัน T = P หัวจันทัน/(2tanθ) ไม่รวมดัดจากฝ้าหรือน้ำหนักตัวเอง ; ดั้งรับแรงอัด ; แอ่นไม่เกิน L/360 (ปลายยื่น L/180) ; ไม่ได้ตรวจรอยเชื่อม/รอยต่อ แรงลม และจุดยึดหัวเสา';
+const roofPtTable = (info, f = fmt) => `<table><thead><tr><th class="l">แนวคาน</th><th class="l">ตำแหน่ง (ม.): แรงจุด (กก.)</th><th>รวม (กก.)</th></tr></thead>${info.edges.map(e => `<tr><td class="l">${e.o === 'H' ? 'y' : 'x'}=${f(e.c, 2)}</td><td class="l" style="font-size:11px">${e.pts.map(p => `${e.o === 'H' ? 'x' : 'y'} ${f(p.s, 2)}: <b>${f(p.P)}</b>`).join(' ; ')}</td><td>${f(e.W)}</td></tr>`).join('')}</table>` + (info.frame.posts.length ? `<table><thead><tr><th class="l">เสาดั้งรับอกไก่ (ม.)</th><th>สูง (ม.)</th><th>แรง (กก.)</th><th class="l">ตั้งบน</th></tr></thead>${info.frame.posts.map(p => `<tr><td class="l">x ${f(p.x, 2)} , y ${f(p.y, 2)}</td><td>${f(p.H, 2)}</td><td>${f(p.P)}</td><td class="l${p.on ? '' : ' neg'}">${p.on ? `คานแนว ${(p.on === 'cross') === (p.o === 'H') ? `y=${f(p.y, 2)}` : `x=${f(p.x, 2)}`}` : '<b>ไม่มีคาน ต้องใส่คานขื่อ</b>'}</td></tr>`).join('')}</table>` : '');
+const FRAME_NOTE = 'โครงหลังคาเหล็ก: แปรับน้ำหนักตามระยะแป ส่งลงจันทันเป็นคานช่วงเดียว (รวมปลายยื่น) จันทันส่งลงคานเป็นแรงจุดด้วยสมดุล ; จันทันจั่วพาดจากคานอะเสถึงอกไก่ อกไก่พาดระหว่างเสาดั้งเป็นคานช่วงเดียว ดั้งลงคานหลังคาเป็นแรงจุด ; ดั้งวางที่ปลายอกไก่และทุกคานที่ลอดใต้อกไก่ ห่างไม่เกินระยะที่กรอก ถ้าใต้ดั้งไม่มีคาน โปรแกรมเตือนให้ใส่คานขื่อรับ ; ปั้นหยา: จันทันสั้นส่งปลายบนลงตะเข้สัน ตะเข้สันส่งลงมุม (แบ่งคานสองตัวเท่ากัน) และดั้งที่ปลายอกไก่ ; น้ำหนักโครงคิดจากขนาดและความยาวเหล็กที่เลือก เฉลี่ยลงทั้งผืน (หรือใช้ค่า กก./ตร.ม. ที่กรอกเอง)';
+const ROOF_NOTE = PRELIM + 'ตรวจโครงหลังคาแบบ WSD จาก DL+LL: แปดัดสองแกน (น้ำหนักแยกตามความลาด) ; จันทันและตะเข้สันรับดัด + อัด fa/Fa + fb/(Fb(1−fa/F′e)) ค้ำข้างด้วยแป ; อกไก่ดัดระหว่างดั้ง ค้ำข้างที่แนวจันทัน ; ดั้งรับแรงอัด ; แอ่นไม่เกิน L/360 (ปลายยื่น L/180) ; ไม่ได้ตรวจรอยเชื่อม/รอยต่อ แรงลม และจุดยึดหัวเสา';
 // w = (วัสดุมุง + โครง)/cosθ [+ ฝ้า] + LL
 const roofW = (info, cs, f = fmt) => `(${f(info.roof.cover)} + ${f(info.frameW, info.auto ? 1 : 0)})/${cs}${info.auto ? ' + ' + f(info.ceil) : ''} + ${f(info.LL)} = <b>${f(info.w, 1)}</b>`;
 const kgOf = (info, k) => info.frame.sum[k].l * info.check[k].sec.w;
@@ -899,7 +901,7 @@ function diagramSvg(ln) {
 function renderResults() {
   const r = S.res, el = $('#tab-results'); if (!r) { el.innerHTML = ''; return; }
   let h = '';
-  if (r.lost > 0.5) h += `<div class="warn lost"><b>⚠ น้ำหนัก${E.lostWhat(r)}หาย ${fmt(r.lost)} กก.</b> ขอบ${E.lostWhat(r)}ไม่มีคานรับ แรงในคานและเสาน้อยกว่าจริง ห้ามนำผลไปใช้จนกว่าจะใส่คาน</div>`;
+  if (r.lost > 0.5) h += `<div class="warn lost"><b>⚠ น้ำหนัก${E.lostWhat(r)}หาย ${fmt(r.lost)} กก.</b> ขอบ${E.lostWhat(r)}หรือเสาดั้งไม่มีคานรับ แรงในคานและเสาน้อยกว่าจริง ห้ามนำผลไปใช้จนกว่าจะใส่คาน</div>`;
   // คำเตือน: คลิกแล้วพาไปดูในผัง ; ชั้นอื่นที่มีคำเตือนแสดงเป็นลิงก์ไปชั้นนั้น
   const wh = (w, ref, k) => ref ? `<button class="warn" data-w="${k}">⚠ ${esc(w)} <u>ดูในผัง</u></button>` : `<div class="warn">⚠ ${esc(w)}</div>`;
   h += S.bres.warnings.map((w, i) => wh(w, S.bres.refs[i], 'b' + i)).join('');
@@ -957,7 +959,7 @@ const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</
 <li><b>เลือกหลายรายการ</b>: Shift+คลิก (หรือ Ctrl+คลิก) เพิ่ม/เอาออกทีละชิ้น, Shift+ลากกรอบ: ลากไปทางขวา = เลือกเฉพาะที่อยู่ในกรอบทั้งชิ้น ลากไปทางซ้าย = แตะกรอบก็เลือก, Ctrl+A เลือกทั้งหมด แล้วแก้กลุ่ม/ขนาดคาน ผนัง ขนาดเสา ความหนาพื้น หรือลบพร้อมกันในแท็บ “รายการที่เลือก” ในคานเดี่ยวมีปุ่มเลือกทุกคานกลุ่มเดียวกัน/ขนาดเดียวกัน</li>
 <li><b>ลากย้าย</b> (เครื่องมือ “เลือก”): ลากเสาเพื่อย้าย, ลากปลายคานเพื่อยืด/หดคาน (คานนอนเลื่อนแนว x คานตั้งเลื่อนแนว y) ตำแหน่งจะ snap เข้ากริด/ปลายคาน/เสา คานที่เลือกมีจุดจับสีขาวที่ปลาย ลากได้แม้อยู่ใต้เสา ตรงมุมที่คานชนกันจะเลือกคานตามทิศที่ลาก กด Esc ระหว่างลากเพื่อยกเลิก ย้อนกลับได้ด้วย Ctrl+Z<br><small>ย้ายเฉพาะชิ้นที่ลาก คาน/เสาที่ต่ออยู่ไม่ขยับตาม</small></li>
 <li><b>ใส่แรงเอง</b>: เลือกคาน แล้วกด “+ แรงจุด P” หรือ “+ แรงแผ่บางช่วง w” ในแท็บ “รายการที่เลือก” ระยะวัดจากปลายซ้าย/ปลายบนของคาน ; เลือกเสาแล้วกรอก “แรงที่ใส่เองลงหัวเสา P” ; ค่าบวก = กดลง ค่าลบ = ยกขึ้น แสดงเป็นสีน้ำเงินในผัง</li>
-<li><b>หลังคา</b>: ไปที่ชั้นที่มีคานรับหลังคา กด <b>+ หลังคา</b> แล้วคลิกมุมสองมุมบนแนวคาน เลือกทรง (จั่ว ปั้นหยา เพิงหมาแหงน) ความลาด ชายคา และวัสดุมุงที่แท็บ “รายการที่เลือก” น้ำหนักจะลงคานให้เอง วิธีลงคานมี 2 แบบ: <b>แบ่งพื้นที่ (เร็ว)</b> ลงเป็นแรงแผ่ หรือ <b>โครงหลังคาเหล็ก</b> กรอกระยะแปและจันทัน เลือกขนาดเหล็กแต่ละชิ้น (หรือกด “เลือกขนาดเบาสุดที่ผ่านทุกชิ้น”) โปรแกรมวางโครง คิดน้ำหนักโครงจากเหล็กจริง ตรวจหน้าตัด และลงเป็นแรงจุดตามตำแหน่งจันทัน ถ้าเคยใส่น้ำหนักหลังคาเป็นพื้นหรือน้ำหนักเพิ่มไว้แล้ว ให้เลือก “ไม่คิด (แสดงรูปอย่างเดียว)” หรือลบของเดิมออก</li>
+<li><b>หลังคา</b>: ไปที่ชั้นที่มีคานรับหลังคา กด <b>+ หลังคา</b> แล้วคลิกมุมสองมุมบนแนวคาน เลือกทรง (จั่ว ปั้นหยา เพิงหมาแหงน) ความลาด ชายคา และวัสดุมุงที่แท็บ “รายการที่เลือก” น้ำหนักจะลงคานให้เอง วิธีลงคานมี 2 แบบ: <b>แบ่งพื้นที่ (เร็ว)</b> ลงเป็นแรงแผ่ หรือ <b>โครงหลังคาเหล็ก</b> กรอกระยะแป จันทัน และเสาดั้ง เลือกขนาดเหล็กแต่ละชิ้น (หรือกด “เลือกขนาดเบาสุดที่ผ่านทุกชิ้น”) โปรแกรมวางโครง คิดน้ำหนักโครงจากเหล็กจริง ตรวจหน้าตัด และลงเป็นแรงจุดตามตำแหน่งจันทันและเสาดั้งรับอกไก่ (กรอบสี่เหลี่ยมเขียวในผัง สีแดง = ดั้งลอย ต้องใส่คานขื่อรับ) ถ้าเคยใส่น้ำหนักหลังคาเป็นพื้นหรือน้ำหนักเพิ่มไว้แล้ว ให้เลือก “ไม่คิด (แสดงรูปอย่างเดียว)” หรือลบของเดิมออก</li>
 <li><b>3 มิติ</b>: กดปุ่ม <b>3 มิติ</b> ดูทั้งอาคาร ลาก = หมุน, Shift+ลาก = เลื่อน, ลูกกลิ้ง = ซูม, คลิกชิ้นงานเพื่อแก้ค่า เลื่อน “แยกชั้น” เพื่อดูทีละชั้น และ “บันทึกภาพ” เป็น PNG ; ชั้นที่ไม่ได้กรอกความสูงจะวาดสูง 3 ม. (ชั้นล่างสุด 1 ม.)</li>
 <li>ดูผลที่แท็บ “ผลลัพธ์” คลิกคานเพื่อดูแผนภาพ M, V</li>
 <li><b>หลายชั้น</b>: แท็บชั้นเหนือผัง (ดับเบิลคลิกเปลี่ยนชื่อ) “+ ชั้นใหม่” คัดลอกเสาจากชั้นบนสุด “⧉ คัดลอกชั้นนี้” คัดลอกทั้งชั้น ; ความสูงชั้นและการเลื่อน/ลบชั้นอยู่ในแท็บข้อมูลทั่วไป ; เสาต่อกันด้วยตำแหน่ง เสาชั้นบนที่ไม่มีเสารองรับเป็นแรงจุดลงคาน (ลูกศรสีส้ม)</li>
@@ -1105,7 +1107,7 @@ function onClick(e) {
     if (!S.draft) { S.draft = { t: 'roof', p }; update(); return; }
     const a = S.draft.p, lx = Math.abs(p[0] - a[0]), ly = Math.abs(p[1] - a[1]); if (lx < 0.1 || ly < 0.1) { S.draft = null; update(); return; }
     const last = S.model.roofs[S.model.roofs.length - 1], keep = {};   // ใช้ความลาด ชายคา และน้ำหนักเดียวกับผืนล่าสุด
-    if (last) ['type', 'slope', 'oh', 'cover', 'coverK', 'frame', 'LL', 'load', 'support', 'method', 'ps', 'rs'].forEach(k => { if (last[k] !== undefined) keep[k] = last[k]; });
+    if (last) ['type', 'slope', 'oh', 'cover', 'coverK', 'frame', 'LL', 'load', 'support', 'method', 'ps', 'rs', 'pp'].forEach(k => { if (last[k] !== undefined) keep[k] = last[k]; });
     snapshot(); S.model.roofs.push(Object.assign({ type: 'gable', method: 'area', support: 'ends', load: true, flip: false }, E.ROOF_DEF, keep, { name: nextId('RF', S.model.roofs, 'name'), ridge: lx >= ly ? 'X' : 'Y', x1: a[0], y1: a[1], x2: p[0], y2: p[1] }));
     S.sel = { t: 'roof', i: S.model.roofs.length - 1 }; S.draft = null; S.tool = 'select'; setTab('props'); commit();
   }
@@ -1246,7 +1248,7 @@ function wire() {
   const menus = [...document.querySelectorAll('.menu')];
   document.addEventListener('pointerdown', e => menus.forEach(m => { if (!m.contains(e.target)) m.open = false; }), true);
   $('#menuFile').addEventListener('click', e => { if (e.target.closest('button')) $('#menuFile').open = false; });
-  $('#slabWarn').onclick = () => { const i = S.res.refs.findIndex(q => q && q.edge); setTab('results'); if (i >= 0) goMark(S.res.refs[i]); };
+  $('#slabWarn').onclick = () => { const i = S.res.refs.findIndex(q => q && q.edge); setTab('results'); if (i >= 0) goMark(S.res.refs[i]); const w = $('#tab-results .warn'); if (w) w.scrollIntoView({ block: 'nearest' }); };
   $('#btnSave').onclick = () => download((S.model.meta.name || 'beam-plan') + '.json', JSON.stringify({ ...S.bld, meta: { ...S.bld.meta, schema: E.SCHEMA, appVersion: VER.version } }, null, 1), 'application/json');
   $('#btnLoad').onclick = () => $('#fileIn').click();
   $('#fileIn').onchange = e => {
@@ -1516,7 +1518,7 @@ function openReport() {
   // 8. ตรวจสอบ
   const diff = r.totalReact - r.totalExternal;
   h += `<h2>8. ตรวจสอบ</h2><p>น้ำหนักทั้งหมด (คาน + พื้นที่ส่งลงคาน${r.roofs.some(q => q.assigned) ? ' + หลังคา' : ''}${r.userLoads.length ? ' + แรงที่ใส่เองบนคาน' : ''}) = ${n(r.totalExternal)} กก. ; แรงที่เสารวม = ${n(r.totalReact)} กก. ; ผลต่าง = ${n(diff, 1)} กก. ${r.lost > 0.5 ? `<b class="neg">น้ำหนัก${E.lostWhat(r)}ไม่ครบ</b>` : Math.abs(diff) <= 0.5 ? '<b class="okt">สมดุล</b>' : '<b class="neg">ไม่สมดุล</b>'}</p>`;
-  if (r.lost > 0.5) h += `<p style="color:#c00"><b>น้ำหนัก${E.lostWhat(r)}หาย ${n(r.lost)} กก.</b> ขอบ${E.lostWhat(r)}ไม่มีคานรับ จึงไม่อยู่ในผลรวมข้างบน แรงในคานและเสาน้อยกว่าจริง ต้องใส่คานก่อนนำผลไปใช้</p>`;
+  if (r.lost > 0.5) h += `<p style="color:#c00"><b>น้ำหนัก${E.lostWhat(r)}หาย ${n(r.lost)} กก.</b> ขอบ${E.lostWhat(r)}หรือเสาดั้งไม่มีคานรับ จึงไม่อยู่ในผลรวมข้างบน แรงในคานและเสาน้อยกว่าจริง ต้องใส่คานก่อนนำผลไปใช้</p>`;
   h += r.warnings.length ? `<p><b>ข้อสังเกต/คำเตือน</b></p><ul class="small">${r.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : '<p class="small">ไม่มีคำเตือน</p>';
   h += '</section>';
   }

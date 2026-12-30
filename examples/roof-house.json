@@ -520,12 +520,12 @@
      "fy": 2400,
      "secs": {
       "purlin": "C75x45x2.3",
-      "ridge": "C75x45x2.3",
+      "ridge": "2C200x75x3.2",
       "rafter": "C150x50x2.3",
       "hip": "2C150x50x2.3",
-      "tie": "C75x45x2.3",
-      "post": "T75x75x3.2"
-     }
+      "post": "T100x100x2.3"
+     },
+     "pp": 4
     }
    ]
   }

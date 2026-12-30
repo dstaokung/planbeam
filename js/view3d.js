@@ -4,7 +4,7 @@
 'use strict';
 const E = typeof module !== 'undefined' && module.exports ? require('./engine.js') : root.BeamEngine;
 const DEF = { b: 0.2, h: 0.4, col: 0.2, H: 3, H0: 1 };   // ความสูงชั้นที่ไม่ได้กรอก: ใช้เฉพาะการแสดงผล
-const COL = { col: [0.55, 0.58, 0.62], precast: [0.93, 0.86, 0.68], cast: [0.74, 0.85, 0.93], roof: [0.72, 0.33, 0.25], gable: [0.93, 0.90, 0.84], wall: [0.90, 0.87, 0.80], purlin: [0.62, 0.66, 0.72], rafter: [0.24, 0.42, 0.66], hip: [0.80, 0.42, 0.10], tie: [0.35, 0.50, 0.42], sel: [1, 0.80, 0.10], beam: [0.45, 0.6, 0.8] };
+const COL = { col: [0.55, 0.58, 0.62], precast: [0.93, 0.86, 0.68], cast: [0.74, 0.85, 0.93], roof: [0.72, 0.33, 0.25], gable: [0.93, 0.90, 0.84], wall: [0.90, 0.87, 0.80], purlin: [0.62, 0.66, 0.72], rafter: [0.24, 0.42, 0.66], hip: [0.80, 0.42, 0.10], post: [0.35, 0.50, 0.42], sel: [1, 0.80, 0.10], beam: [0.45, 0.6, 0.8] };
 const hex = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255].map(v => v / 255); };
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -68,12 +68,12 @@ function build(bld, opt = {}) {
     });
     roofs.forEach((r, i) => {
       const info = r.method === 'frame' ? E.roofEdges(r, { beams: L.beams, roofs }) : null; if (!o.roof && !(info && o.frame)) return;
-      const q = E.roofShape(r, roofs), cs = Math.cos(q.geom.th), sz = k => { const s = info.auto ? E.roofSec(r, k) : null; return s ? [s.B / 1000, s.d / 1000] : { purlin: [0.05, 0.05], ridge: [0.05, 0.05], rafter: [0.06, 0.1], hip: [0.08, 0.13], tie: [0.05, 0.05], post: [0.05, 0.05] }[k]; }, up = 0.09 + 0.13 * q.geom.t + (info ? (sz('purlin')[1] + sz('rafter')[1] + 0.02) / cs : 0);   // ยกให้ท้องหลังคา (และโครงเหล็ก) พ้นมุมบนของคาน
+      const q = E.roofShape(r, roofs), cs = Math.cos(q.geom.th), sz = k => { const s = info.auto ? E.roofSec(r, k) : null; return s ? [s.B / 1000, s.d / 1000] : { purlin: [0.05, 0.05], ridge: [0.05, 0.05], rafter: [0.06, 0.1], hip: [0.08, 0.13], post: [0.1, 0.1] }[k]; }, up = 0.09 + 0.13 * q.geom.t + (info ? (sz('purlin')[1] + sz('rafter')[1] + 0.02) / cs : 0);   // ยกให้ท้องหลังคา (และโครงเหล็ก) พ้นมุมบนของคาน
       const W = (p, d = 0) => [p[0], top + up + p[2] + d, p[1]], c = sel('roof', i) ? COL.sel : COL.roof, a = o.clear || (info && o.frame) ? 0.35 : 1, th = 0.07;   // มีโครงเหล็ก: ผืนหลังคาโปร่งให้เห็นโครง
-      if (info && o.frame) info.frame.members.forEach(m => {   // แปใต้วัสดุมุง จันทันใต้แป ; ขื่อและดั้งวางเหนือคาน
-        const s = sel('roof', i) ? COL.sel : null, z = sz(m.k), F = m.k === 'tie' || m.k === 'post' ? null : [...z, m.k === 'purlin' || m.k === 'ridge' ? th : th + sz('purlin')[1] / cs];
+      if (info && o.frame) info.frame.members.forEach(m => {   // แปใต้วัสดุมุง จันทันใต้แป ; ดั้งตั้งบนคาน
+        const s = sel('roof', i) ? COL.sel : null, z = sz(m.k), F = m.k === 'post' ? null : [...z, m.k === 'purlin' || m.k === 'ridge' ? th : th + sz('purlin')[1] / cs];
         if (F) bar(W(m.a), W(m.b), F[0], F[1], F[2], s || (m.k === 'ridge' ? COL.purlin : COL[m.k]), it('roof', i));
-        else bar([m.a[0], top + 0.06 + m.a[2], m.a[1]], [m.b[0], m.k === 'post' ? top + up - th - 0.05 + m.b[2] : top + 0.06 + m.b[2], m.b[1]], z[0], z[1], 0, s || COL.tie, it('roof', i));
+        else bar([m.a[0], top + m.a[2], m.a[1]], [m.b[0], top + up - th - 0.05 + m.b[2], m.b[1]], z[0], z[1], 0, s || COL.post, it('roof', i));
       });
       if (o.roof) q.faces.forEach(f => {
         poly(f.map(p => W(p)), c, it('roof', i), a, [0, 1, 0]); poly(f.map(p => W(p, -th)), c.map(v => v * 0.8), it('roof', i), a, [0, -1, 0]);
