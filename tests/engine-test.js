@@ -384,6 +384,36 @@ const G = (r, name) => r.groups[name];
   ok('อ่านไฟล์: หลังคาค่าผิดใช้ค่าตั้งต้น ตัดขนาดศูนย์', nb.building.levels[0].roofs.length === 1 && nb.building.levels[0].roofs[0].slope === 30 && nb.building.levels[0].roofs[0].type === 'gable' && nb.notes.length === 2);
 }
 
+// 25b) โหมดโครงหลังคาเหล็ก: แรงรวมเท่าโหมดเร็ว และแรงแต่ละจุดตรงกับสมดุล
+{
+  const bm = (id, x1, y1, x2, y2) => ({ id, group: '-', x1, y1, x2, y2, b: 0.2, h: 0.4, wall: false });
+  const base = (o, extra = []) => E.normalizeModel({ loads: { concrete: 0 }, columns: [[0, 0], [8, 0], [0, 6], [8, 6]].map(([x, y], i) => ({ id: 'C' + i, x, y })),
+    beams: [bm('T', 0, 0, 8, 0), bm('D', 0, 6, 8, 6), bm('Lf', 0, 0, 0, 6), bm('Rt', 8, 0, 8, 6), ...extra], roofs: [Object.assign({ name: 'RF1', type: 'gable', x1: 0, y1: 0, x2: 8, y2: 6, ridge: 'X', slope: 30, oh: 0.6, cover: 50, frame: 20, LL: 50, method: 'frame', ps: 1, rs: 1 }, o)] }).model;
+  const q = 70 / Math.cos(Math.PI / 6) + 50, edge = (r, o, c) => r.roofs[0].edges.find(e => e.o === o && Math.abs(e.c - c) < 1e-6), at = (e, s) => e.pts.find(p => Math.abs(p.s - s) < 1e-3).P;
+  [['gable', 'X'], ['gable', 'Y'], ['shed', 'X'], ['shed', 'Y'], ['hip', 'X']].forEach(([type, ridge]) => [0, 0.6].forEach(oh => [0.33, 1.7].forEach(ps => [0.7, 1, 2.5].forEach(rs => {
+    const r = E.analyze(base({ type, ridge, oh, ps, rs })), A = q * (8 + 2 * oh) * (6 + 2 * oh), nm = `โครง ${type} ${ridge} oh${oh} แป${ps} จันทัน${rs}`;
+    // สมดุลแรงและโมเมนต์รอบแกนทั้งสอง (ศูนย์ถ่วงอยู่กลางหลังคา)
+    let mx = 0, my = 0; r.roofs[0].edges.forEach(e => e.pts.forEach(p => { mx += p.P * (e.o === 'H' ? p.s : e.c); my += p.P * (e.o === 'H' ? e.c : p.s); }));
+    ok(`${nm}: รวม = q×พื้นที่ และศูนย์ถ่วงอยู่กลาง`, Math.abs(r.totalExternal - A) < 0.01 && Math.abs(r.totalReact - A) < 0.01 && Math.abs(mx / A - 4) < 1e-6 && Math.abs(my / A - 3) < 1e-6 && !r.lost && !r.warnings.length);
+  }))));
+  let r = E.analyze(base({ oh: 0 })), e = edge(r, 'H', 0);
+  ok('โครงจั่ว: จันทัน 9 แนว', e.pts.length === 9); eq('โครงจั่ว: จันทันกลาง = q·s·B/2', at(e, 4), q * 3, 1e-6); eq('โครงจั่ว: จันทันริมรับครึ่ง', at(e, 0), q * 1.5, 1e-6);
+  r = E.analyze(base({})); e = edge(r, 'H', 0); eq('โครงจั่ว: ชายคาปลาย จันทันริม = q(B/2+oh)(s+oh)²/2s', at(e, 0), q * 3.6 * 1.6 * 1.6 / 2, 1e-6); eq('โครงจั่ว: จันทันถัดไปลดจากปลายยื่น', at(e, 1), q * 3.6 * (1 - 0.18), 1e-6);
+  // เทียบโมเมนต์: ระยะจันทันถี่ต้องเข้าใกล้โหมดเร็ว
+  const mp = (o, id) => E.analyze(base(o)).beams.find(b => b.id === id).mp;
+  eq('โครงจั่ว: จันทันถี่ M เข้าใกล้โหมดเร็ว', mp({ oh: 0, rs: 0.1, ps: 0.1 }, 'T') / mp({ oh: 0, method: 'area' }, 'T'), 1, 0.002);
+  // ปั้นหยา: คิดมือ oh = 0, h = 3, จันทัน 1 ม.
+  r = E.analyze(base({ type: 'hip', oh: 0, ps: 0.1 })); e = edge(r, 'H', 0);
+  eq('โครงปั้นหยา: จันทันกลาง = q·s·h', at(e, 4), q * 3, q * 0.01); eq('โครงปั้นหยา: จันทันสั้น d=1 ลงคาน ~ q·s·d/2', at(e, 1), q * 0.5, q * 0.1);
+  ok('โครงปั้นหยา: โครงหลักที่หัวสันรับมากสุด', e.pts.every(p => p.P <= at(e, 3) + 1e-6) && Math.abs(at(e, 3) - at(e, 5)) < 1e-6);
+  ok('โครงปั้นหยา: มีตะเข้สัน 4 ท่อน', r.roofs[0].frame.sum.hip.n === 4); eq('โครงปั้นหยา: ความยาวตะเข้สัน', r.roofs[0].frame.members.find(m => m.k === 'hip').l, Math.hypot(3, 3, 3 * Math.tan(Math.PI / 6)), 1e-9);
+  r = E.analyze(base({ type: 'hip', x2: 6, oh: 0.5 })); r = E.analyze(Object.assign(base({ type: 'hip', x2: 6, oh: 0.5 }), { beams: [bm('T', 0, 0, 6, 0), bm('D', 0, 6, 6, 6), bm('Lf', 0, 0, 0, 6), bm('Rt', 6, 0, 6, 6)], columns: [[0, 0], [6, 0], [0, 6], [6, 6]].map(([x, y], i) => ({ id: 'C' + i, x, y })) })); eq('โครงปั้นหยาจัตุรัส: รวม', r.totalExternal, q * 49, 0.01);
+  // หลายแนวคาน: คานกลางไม่สมมาตร
+  r = E.analyze(base({ type: 'shed', oh: 0, support: 'all', ps: 0.1 }, [bm('M', 0, 2, 8, 2)])); eq('โครงเพิง 3 แนว: คานกลางรับ q·(2+4)/2 ต่อเมตร', edge(r, 'H', 2).W, q * 3 * 8, 2); eq('โครงเพิง 3 แนว: รวม', r.totalExternal, q * 48, 0.01);
+  const no = base({}); no.beams = no.beams.filter(b => b.id !== 'D'); r = E.analyze(no); eq('โครง: ไม่มีคานรับ นับแรงที่หาย', r.lost, q * 9.2 * 3.6, 0.01); ok('โครง: ไม่มีคานรับ เตือนและมีเส้นประ', r.warnings.some(w => w.includes('ไม่มีคานรับจันทัน')) && r.roofs[0].missing[0].segs.length === 1);
+  const old = E.normalizeModel({ beams: [], roofs: [{ x1: 0, y1: 0, x2: 4, y2: 4 }, { x1: 0, y1: 0, x2: 4, y2: 4, rs: 0 }] }); ok('โครง: ไฟล์เดิมเป็นโหมดเร็ว ระยะ 0 ใช้ค่าตั้งต้น', old.model.roofs[0].method === 'area' && old.model.roofs[1].rs === 1 && old.notes.length === 1);
+}
+
 // 26) ภาพ 3 มิติ: ตำแหน่ง ระดับ และการเลือกชิ้นงาน
 {
   const V = require('../js/view3d.js'), b = E.normalizeBuilding(JSON.parse(JSON.stringify(require('../examples/two-storey-house.json')))).building;
@@ -393,6 +423,9 @@ const G = (r, name) => r.groups[name];
   ok('3D: หลังคาสูงเหนือคานบนสุด', s.max[1] > 8.5 && V.build(b, { roof: false }).max[1] < 7.1);
   const cam = V.fitCam(s, { yaw: 0.6, pitch: 0.45, t: [0, 0, 0], d: 1 }, 1.5), at = p => { const q = V.project(V.camera(cam, 900, 600).M, p, 900, 600); return V.pick(s, cam, q[0], q[1], 900, 600); };
   ok('3D: คลิกหลังคาได้หลังคา', at([6, 7.08 + 1.25 * Math.tan(Math.PI / 6), 4.25]).t === 'roof'); ok('3D: ทุกจุดของแบบอยู่ในภาพ', s.tris.every(t => t.p.every(p => { const q = V.project(V.camera(cam, 900, 600).M, p, 900, 600); return q && q[0] > 0 && q[0] < 900 && q[1] > 0 && q[1] < 600; })));
+  { const fb = JSON.parse(JSON.stringify(require('../examples/roof-house.json'))); fb.levels[1].roofs[0].method = 'frame'; const B2 = E.normalizeBuilding(fb).building, on = V.build(B2), off = V.build(B2, { frame: false });
+    ok('3D: โหมดโครงเหล็กวาดโครง ปิดได้ และพิกัดครบ', on.tris.length > off.tris.length + 500 && on.tris.every(t => t.p.every(p => p.every(Number.isFinite)) && t.n.every(Number.isFinite)));
+    const own = V.build(B2, { roof: false }); ok('3D: ปิดผืนหลังคา ยังเห็นโครง', own.tris.some(t => t.item && t.item.t === 'roof')); }
   const e = V.build(E.defaultBuilding()); ok('3D: แบบว่างไม่ล้ม', e.min.every(Number.isFinite));
   const h = E.analyzeBuilding(E.normalizeBuilding(JSON.parse(JSON.stringify(require('../examples/roof-house.json')))).building), q = 70 / Math.cos(Math.PI / 6) + 50;
   eq('ตัวอย่างหลังคาจั่ว: รวมลงคาน', h.levels[1].roofs[0].assigned, q * 9.2 * 7.2, 1e-6); ok('ตัวอย่างหลังคาจั่ว: สมดุล ไม่มีคำเตือน', !h.warnings.length && h.levels.every(r => !r.warnings.length) && Math.abs(h.footing - h.total) < 1e-6);

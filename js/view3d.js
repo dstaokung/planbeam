@@ -4,7 +4,7 @@
 'use strict';
 const E = typeof module !== 'undefined' && module.exports ? require('./engine.js') : root.BeamEngine;
 const DEF = { b: 0.2, h: 0.4, col: 0.2, H: 3, H0: 1 };   // ความสูงชั้นที่ไม่ได้กรอก: ใช้เฉพาะการแสดงผล
-const COL = { col: [0.55, 0.58, 0.62], precast: [0.93, 0.86, 0.68], cast: [0.74, 0.85, 0.93], roof: [0.72, 0.33, 0.25], gable: [0.93, 0.90, 0.84], wall: [0.90, 0.87, 0.80], sel: [1, 0.80, 0.10], beam: [0.45, 0.6, 0.8] };
+const COL = { col: [0.55, 0.58, 0.62], precast: [0.93, 0.86, 0.68], cast: [0.74, 0.85, 0.93], roof: [0.72, 0.33, 0.25], gable: [0.93, 0.90, 0.84], wall: [0.90, 0.87, 0.80], purlin: [0.62, 0.66, 0.72], rafter: [0.24, 0.42, 0.66], hip: [0.80, 0.42, 0.10], tie: [0.35, 0.50, 0.42], sel: [1, 0.80, 0.10], beam: [0.45, 0.6, 0.8] };
 const hex = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255].map(v => v / 255); };
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -15,7 +15,7 @@ function levelZ(bld, gap = 0) { let z = 0; return bld.levels.map((l, i) => { con
 
 /* opt: { only: ดัชนีชั้น|null, gap, slab, roof, wall, clear, beamColor(b)->hex, isSel(lv,t,i) } -> { tris, lines, labels, min, max } */
 function build(bld, opt = {}) {
-  const o = Object.assign({ only: null, gap: 0, slab: true, roof: true, wall: false, clear: false }, opt), Z = levelZ(bld, o.gap);
+  const o = Object.assign({ only: null, gap: 0, slab: true, roof: true, wall: false, clear: false, frame: true }, opt), Z = levelZ(bld, o.gap);
   const tris = [], lines = [], labels = [], min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   const grow = p => { for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], p[k]); max[k] = Math.max(max[k], p[k]); } };
   const poly = (pts, c, item, a = 1, up) => {
@@ -28,6 +28,13 @@ function build(bld, opt = {}) {
     const q = [[x0, h0, y0], [x1, h0, y0], [x1, h0, y1], [x0, h0, y1], [x0, h1, y0], [x1, h1, y0], [x1, h1, y1], [x0, h1, y1]];
     [[0, 1, 2, 3, [0, -1, 0]], [4, 5, 6, 7, [0, 1, 0]], [0, 1, 5, 4, [0, 0, -1]], [3, 2, 6, 7, [0, 0, 1]], [0, 3, 7, 4, [-1, 0, 0]], [1, 2, 6, 5, [1, 0, 0]]].forEach(f => poly(f.slice(0, 4).map(i => q[i]), c, item, a, f[4]));
     edge([q[0], q[1], q[2], q[3]]); edge([q[4], q[5], q[6], q[7]]); for (let k = 0; k < 4; k++) lines.push([q[k], q[k + 4]]);
+  };
+  // ชิ้นส่วนเหล็กเอียงได้: แท่งจาก a ถึง b กว้าง w ลึก d ผิวบนต่ำกว่าแนว a-b ลงไป top
+  const bar = (a, b, w, d, drop, c, item) => {
+    const u = unit(sub(b, a)), side = Math.abs(u[1]) > 0.99 ? [1, 0, 0] : unit(cross(u, [0, 1, 0])), dn = cross(u, side), nd = dn[1] > 0 ? dn.map(v => -v) : dn;
+    const at = (p, s, k) => p.map((v, i) => v + side[i] * s * w / 2 + (Math.abs(u[1]) > 0.99 ? nd[i] * (k - d / 2) : nd[i] * k + (i === 1 ? -drop : 0)));
+    const q = [a, b].flatMap(p => [at(p, -1, 0), at(p, 1, 0), at(p, 1, d), at(p, -1, d)]), m = [0, 1, 2].map(i => q.reduce((s, p) => s + p[i], 0) / 8);
+    [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]].forEach(f => poly(f.map(i => q[i]), c, item, 1, sub(f.map(i => q[i]).reduce((s, p) => s.map((v, i) => v + p[i] / 4), [0, 0, 0]), m)));
   };
   bld.levels.forEach((L, li) => {
     if (o.only != null && o.only !== li) return;
@@ -47,21 +54,27 @@ function build(bld, opt = {}) {
         H ? box(x0, x1, top + 0.004, lim, y0 - 0.05, y0 + 0.05, COL.wall, null, 0.45) : box(x0 - 0.05, x0 + 0.05, top + 0.004, lim, y0, y1, COL.wall, null, 0.45);
       }
     });
-    const roofs = L.roofs || [], under = s => o.roof && s.DL != null && roofs.some(r => Math.min(Math.max(r.x1, r.x2), Math.max(s.x1, s.x2)) - Math.max(Math.min(r.x1, r.x2), Math.min(s.x1, s.x2)) > 0.01 && Math.min(Math.max(r.y1, r.y2), Math.max(s.y1, s.y2)) - Math.max(Math.min(r.y1, r.y2), Math.min(s.y1, s.y2)) > 0.01);
+    const roofs = L.roofs || [], under = s => (o.roof || o.frame) && s.DL != null && roofs.some(r => Math.min(Math.max(r.x1, r.x2), Math.max(s.x1, s.x2)) - Math.max(Math.min(r.x1, r.x2), Math.min(s.x1, s.x2)) > 0.01 && Math.min(Math.max(r.y1, r.y2), Math.max(s.y1, s.y2)) - Math.max(Math.min(r.y1, r.y2), Math.min(s.y1, s.y2)) > 0.01);
     if (o.slab) (L.slabs || []).forEach((s, i) => {
       if (under(s)) return;   // พื้นที่กำหนด DL เองใต้หลังคา = ใส่แทนน้ำหนักหลังคา ไม่ใช่แผ่นจริง
       const t = E.slabDL(s, L.loads || {}).t, tp = top - 0.012;
       box(Math.min(s.x1, s.x2), Math.max(s.x1, s.x2), tp - (t > 0 ? t : 0.1), tp, Math.min(s.y1, s.y2), Math.max(s.y1, s.y2), sel('slab', i) ? COL.sel : s.type === 'precast' ? COL.precast : COL.cast, it('slab', i));
     });
-    if (o.roof) roofs.forEach((r, i) => {
-      const q = E.roofShape(r, roofs), up = 0.09 + 0.13 * q.geom.t;   // ยกให้ท้องหลังคาพ้นมุมบนของคาน
+    roofs.forEach((r, i) => {
+      const info = r.method === 'frame' ? E.roofEdges(r, { beams: L.beams, roofs }) : null; if (!o.roof && !(info && o.frame)) return;
+      const q = E.roofShape(r, roofs), cs = Math.cos(q.geom.th), up = 0.09 + 0.13 * q.geom.t + (info ? 0.17 / cs : 0);   // ยกให้ท้องหลังคา (และโครงเหล็ก) พ้นมุมบนของคาน
       const W = (p, d = 0) => [p[0], top + up + p[2] + d, p[1]], c = sel('roof', i) ? COL.sel : COL.roof, a = o.clear ? 0.35 : 1, th = 0.07;
-      q.faces.forEach(f => {
+      if (info && o.frame) info.frame.members.forEach(m => {   // แปใต้วัสดุมุง จันทันใต้แป ; ขื่อและดั้งวางเหนือคาน
+        const s = sel('roof', i) ? COL.sel : null, F = { purlin: [0.05, 0.05, th], ridge: [0.05, 0.05, th], rafter: [0.06, 0.1, th + 0.05 / cs], hip: [0.08, 0.13, th + 0.05 / cs] }[m.k];
+        if (F) bar(W(m.a), W(m.b), F[0], F[1], F[2], s || (m.k === 'ridge' ? COL.purlin : COL[m.k]), it('roof', i));
+        else bar([m.a[0], top + 0.06 + m.a[2], m.a[1]], [m.b[0], m.k === 'post' ? top + up - th - 0.05 + m.b[2] : top + 0.06 + m.b[2], m.b[1]], 0.05, 0.05, 0, s || COL.tie, it('roof', i));
+      });
+      if (o.roof) q.faces.forEach(f => {
         poly(f.map(p => W(p)), c, it('roof', i), a, [0, 1, 0]); poly(f.map(p => W(p, -th)), c.map(v => v * 0.8), it('roof', i), a, [0, -1, 0]);
         f.forEach((p, k) => { const n = f[(k + 1) % f.length]; poly([W(p), W(n), W(n, -th), W(p, -th)], c.map(v => v * 0.85), it('roof', i), a); });
         edge(f.map(p => W(p)));
       });
-      q.walls.forEach(f => { poly(f.map(p => W(p, -th - 0.005)), sel('roof', i) ? COL.sel : COL.gable, it('roof', i), a); edge(f.map(p => W(p, -th - 0.005))); });
+      if (o.roof) q.walls.forEach(f => { poly(f.map(p => W(p, -th - 0.005)), sel('roof', i) ? COL.sel : COL.gable, it('roof', i), a); edge(f.map(p => W(p, -th - 0.005))); });
       const f = q.lines[0] || [q.faces[0][0], q.faces[0][2]];
       labels.push({ p: W([(f[0][0] + f[1][0]) / 2, (f[0][1] + f[1][1]) / 2, Math.max(f[0][2], f[1][2])], 0.3), t: r.name, k: 'roof', lv: li });
     });

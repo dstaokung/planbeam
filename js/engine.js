@@ -113,7 +113,7 @@
 
   /* ===== หลายชั้น ===== */
   const DEF_COL = 0.2;
-  const ROOF_DEF = { slope: 30, oh: 0.6, cover: 50, frame: 20, LL: 50 };   // ค่าตั้งต้นหลังคา: กระเบื้องซีแพคโมเนีย + โครงหลังคา
+  const ROOF_DEF = { slope: 30, oh: 0.6, cover: 50, frame: 20, LL: 50, ps: 0.33, rs: 1 };   // ค่าตั้งต้นหลังคา: กระเบื้องซีแพคโมเนีย + โครงหลังคา ; ps = ระยะแปสูงสุด (ตามลาด), rs = ระยะจันทันสูงสุด (ม.)
   // อ่านไฟล์ทั้งอาคาร: schema 3 (levels) หรือไฟล์ชั้นเดียวรุ่นก่อน -> { building, notes }
   function normalizeBuilding(src) {
     if (!src || typeof src !== 'object' || Array.isArray(src)) throw new Error('ไม่ใช่ข้อมูลโครงการ PlanBeam');
@@ -280,9 +280,9 @@
       if (!q || !['x1', 'y1', 'x2', 'y2'].every(k => fin(q[k])) || near(num(q.x1), num(q.x2)) || near(num(q.y1), num(q.y2))) { notes.push(`ตัดหลังคา ${nm}: พิกัดไม่ครบหรือขนาดเป็นศูนย์`); return; }
       const o = Object.assign({}, q, { name: str(q.name, 'RF' + (i + 1)), x1: num(q.x1), y1: num(q.y1), x2: num(q.x2), y2: num(q.y2) });
       o.type = ['gable', 'hip', 'shed'].includes(o.type) ? o.type : 'gable';
-      o.ridge = o.ridge === 'Y' ? 'Y' : 'X'; o.support = o.support === 'all' ? 'all' : 'ends'; o.load = o.load !== false; o.flip = o.flip === true;
+      o.ridge = o.ridge === 'Y' ? 'Y' : 'X'; o.support = o.support === 'all' ? 'all' : 'ends'; o.load = o.load !== false; o.method = o.method === 'frame' ? 'frame' : 'area'; o.flip = o.flip === true;
       Object.keys(ROOF_DEF).forEach(k => {
-        if (o[k] != null && o[k] !== '' && fin(o[k]) && num(o[k]) >= 0 && (k !== 'slope' || num(o[k]) <= 75)) { o[k] = num(o[k]); return; }
+        if (o[k] != null && o[k] !== '' && fin(o[k]) && num(o[k]) >= 0 && (k !== 'slope' || num(o[k]) <= 75) && ((k !== 'ps' && k !== 'rs') || num(o[k]) >= 0.1)) { o[k] = num(o[k]); return; }
         if (o[k] != null && o[k] !== '') notes.push(`หลังคา ${o.name}: ${k} = "${o[k]}" ไม่ถูกต้อง ใช้ค่าตั้งต้น ${ROOF_DEF[k]}`);
         o[k] = ROOF_DEF[k];
       });
@@ -486,14 +486,76 @@
     }
     return out;
   }
+  /* ===== โหมดโครงหลังคาเหล็ก =====
+   * วางแป จันทัน ตะเข้สันอัตโนมัติ แล้วไล่แรงตามโครงจริง: แป -> จันทัน -> (ตะเข้สัน/โครงหลัก) -> คาน เป็นแรงจุด
+   * ทุกชิ้นคิดเป็นคานช่วงเดียว (รวมปลายยื่น) ใช้สมดุลอย่างเดียว คิดมือตามได้
+   * จั่ว/เพิงหมาแหงน: sup = แนวคานรับ (พิกัด v) ; จั่วที่มีแค่คานริม = จันทันคู่ + ขื่อ
+   * ปั้นหยา: จันทันสั้นถ่ายครึ่งบนลงตะเข้สัน ตะเข้สันลงมุมและหัวสัน ; หัวสันรับด้วยโครงหลัก (จันทันคู่ + ขื่อ) ลงคานด้านยาวข้างละครึ่ง
+   * คืน { edges (pts = แรงจุด), members, sum } */
+  function roofFrame(rf, g, q, sup) {
+    const { u0, u1, v0, v1, L, B, oh, th, t } = g, members = [], P3 = (u, v, h) => g.X ? [u, v, h] : [v, u, h];
+    const add = (k, a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); if (l > 0.01) members.push({ k, a, b, l }); };
+    const lever = (s, x) => { let i = 0; while (i < s.length - 2 && x > s[i + 1]) i++; const f = (x - s[i]) / (s[i + 1] - s[i]); return [[i, 1 - f], [i + 1, f]]; };
+    // แรงแผ่คงที่ w ช่วง a..b บนแนวรองรับ s -> แรงลงแต่ละจุด
+    const spread = (s, a, b, w, f) => { const c = [a, ...s.filter(x => x > a + EPS && x < b - EPS), b]; for (let i = 0; i < c.length - 1; i++) lever(s, (c[i] + c[i + 1]) / 2).forEach(([k, r]) => f(k, w * (c[i + 1] - c[i]) * r)); };
+    // แนวแปจากชายคาถึงสัน (ระยะราบ) พร้อมความกว้างรับน้ำหนัก
+    const purlins = (a, b) => { const n = Math.max(1, Math.ceil((b - a) / Math.cos(th) / rf.ps - 1e-6)), d = (b - a) / n; return Array.from({ length: n + 1 }, (_, i) => ({ x: a + d * i, d: i === 0 || i === n ? d / 2 : d })); };
+    const div = (a, b, s) => { const n = Math.max(1, Math.ceil((b - a) / s - 1e-6)); return Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n); };
+    const acc = new Map(), put = (o, c, a, b, s, P) => { const k = o + c.toFixed(4); let e = acc.get(k); if (!e) acc.set(k, e = { o, c, a, b, m: new Map() }); const j = s.toFixed(4); e.m.set(j, (e.m.get(j) || 0) + P); };
+    const A = (v, u, P) => put(g.X ? 'H' : 'V', v, u0, u1, u, P), C = (u, v, P) => put(g.X ? 'V' : 'H', u, v0, v1, v, P);   // A = คานขนานสัน, C = คานขวางสัน
+    if (rf.type !== 'hip') {
+      const us = div(u0, u1, rf.rs), a = u0 - g.ends[0].oh, b = u1 + g.ends[1].oh, mid = (v0 + v1) / 2, gable = rf.type === 'gable';
+      const H = v => gable ? (B / 2 - Math.abs(v - mid)) * t : (rf.flip ? v1 - v : v - v0) * t;
+      const faces = gable ? [purlins(v0 - oh, mid), purlins(v0 - oh, mid).map(p => ({ x: v0 + v1 - p.x, d: p.d }))] : [purlins(v0 - oh, v1 + oh)];
+      faces.forEach(f => f.forEach((p, i) => {
+        spread(us, a, b, q * p.d, (k, P) => lever(sup, p.x).forEach(([j, r]) => A(sup[j], us[k], P * r)));
+        if (!(gable && i === f.length - 1)) add('purlin', P3(a, p.x, H(p.x)), P3(b, p.x, H(p.x)));
+      }));
+      if (gable) add('ridge', P3(a, mid, H(mid)), P3(b, mid, H(mid)));
+      us.forEach(u => {
+        if (gable) { add('rafter', P3(u, v0 - oh, H(v0 - oh)), P3(u, mid, H(mid))); add('rafter', P3(u, v1 + oh, H(v1 + oh)), P3(u, mid, H(mid))); }
+        else add('rafter', P3(u, v0 - oh, H(v0 - oh)), P3(u, v1 + oh, H(v1 + oh)));
+        if (gable && sup.length === 2) add('tie', P3(u, v0, 0), P3(u, v1, 0)); else sup.forEach(v => { if (H(v) > 0.05) add('post', P3(u, v, 0), P3(u, v, H(v))); });
+      });
+    } else {
+      const h = B / 2, nj = Math.max(1, Math.ceil(h / rf.rs - 1e-6)), jk = Array.from({ length: nj - 1 }, (_, i) => h * (i + 1) / nj);
+      const top = (e, P) => { const u = e ? u1 - h : u0 + h; A(v0, u, P / 2); A(v1, u, P / 2); };   // หัวสัน -> โครงหลัก
+      const hip = (e, s, x, P) => { const r = x / h, Q = P * (1 - r), u = e ? u1 : u0, v = s ? v1 : v0; A(v, u, Q / 2); C(u, v, Q / 2); top(e, P * r); };   // ตะเข้สัน: มุม (แบ่งคานสองตัวเท่ากัน) กับหัวสัน
+      const ps = purlins(-oh, h), H = x => x * t;
+      // ผืนหนึ่งด้าน: a = ระยะตามชายคาจากมุม, x = ระยะราบตั้งฉากชายคา ; hp(k, x, P) = ตะเข้ซ้าย/ขวา, ev(a, P) = ชายคา, tp(a, P) = ปลายบนที่สูงถึงสัน
+      const face = (W, J, hp, ev, tp, pt) => {
+        ps.forEach(p => { const x = p.x, a = x, b = W - x; if (b - a < EPS) return;
+          const js = J.filter(j => j > a + EPS && j < b - EPS), s = [a, ...js, b]; add(near(x, h) ? 'ridge0' : 'purlin', pt(a, x), pt(b, x));
+          spread(s, a, b, q * p.d, (k, P) => {
+            if (k === 0) return hp(0, x, P); if (k === s.length - 1) return hp(1, x, P);
+            const j = s[k], d = Math.min(j, W - j, h); ev(j, P * (1 - x / d)); const T = P * x / d;
+            if (d > h - EPS) tp(j, T); else hp(j < W / 2 ? 0 : 1, d, T);
+          }); });
+        J.forEach(j => add('rafter', pt(j, -oh), pt(j, Math.min(j, W - j, h))));
+      };
+      const mids = L - B > EPS ? div(h, L - h, rf.rs) : [h], JL = [...jk, ...mids, ...jk.map(j => L - j).reverse()], JS = [...jk, h, ...jk.map(j => B - j).reverse()];
+      [0, 1].forEach(s => { const v = s ? v1 : v0, k = s ? -1 : 1;
+        face(L, JL, (e, x, P) => hip(e, s, x, P), (a, P) => A(v, u0 + a, P), (a, P) => { if (a < h + EPS) top(0, P); else if (a > L - h - EPS) top(1, P); else { A(v0, u0 + a, P / 2); A(v1, u0 + a, P / 2); } }, (a, x) => P3(u0 + a, v + k * x, H(x))); });
+      [0, 1].forEach(e => { const u = e ? u1 : u0, k = e ? -1 : 1;
+        face(B, JS, (s, x, P) => hip(e, s, x, P), (a, P) => C(u, v0 + a, P), (a, P) => top(e, P), (a, x) => P3(u + k * x, v0 + a, H(x)));
+        [0, 1].forEach(s => add('hip', P3(u - k * oh, s ? v1 + oh : v0 - oh, -oh * t), P3(u + k * h, v0 + h, H(h)))); });
+      add('ridge', P3(u0 + h, v0 + h, H(h)), P3(u1 - h, v0 + h, H(h)));
+      mids.forEach(a => add('tie', P3(u0 + a, v0, 0), P3(u0 + a, v1, 0)));
+    }
+    const edges = [...acc.values()].map(e => { const pts = [...e.m].map(([s, P]) => ({ s: +s, P })).filter(p => Math.abs(p.P) > 1e-9).sort((p, r) => p.s - r.s), W = pts.reduce((n, p) => n + p.P, 0); return { o: e.o, c: e.c, a: e.a, b: e.b, q: W / (e.b - e.a), pts, W }; }).filter(e => e.pts.length);
+    const mem = members.filter(m => m.k !== 'ridge0'), sum = {}; mem.forEach(m => { const s = sum[m.k] || (sum[m.k] = { n: 0, l: 0 }); s.n++; s.l += m.l; });
+    return { edges, members: mem, sum };
+  }
   function roofEdges(rf, model) {
     const g = roofGeom(rf, model && model.roofs), { u0, u1, v0, v1, L, B, oh, th } = g, DL = (rf.cover + rf.frame) / Math.cos(th), q = DL + rf.LL;
     const E1 = (v, w) => ({ o: g.X ? 'H' : 'V', c: v, a: u0, b: u1, q: w }), E2 = (u, w) => ({ o: g.X ? 'V' : 'H', c: u, a: v0, b: v1, q: w });
-    let edges, kind, area;
+    let edges, kind, area, frame = null;
+    const mode = rf.method === 'frame';
     if (rf.type === 'hip') {
       const wo = s => q * oh * (s + oh) / s, pk = q * B / 2, h = B / 2;   // wo = ชายคา รวมมุมครึ่งละด้าน
       const pf = (e, a, len) => { const o = wo(len); e.prof = [[a, o], [a + h, o + pk]]; if (len - B > EPS) e.prof.push([a + len - h, o + pk]); e.prof.push([a + len, o]); e.eave = o; e.peak = pk; e.trap = len - B > EPS; return e; };
       edges = [pf(E1(v0, wo(L) + pk * (1 - h / L)), u0, L), pf(E1(v1, wo(L) + pk * (1 - h / L)), u0, L), pf(E2(u0, wo(B) + pk / 2), v0, B), pf(E2(u1, wo(B) + pk / 2), v0, B)]; area = (L + 2 * oh) * (B + 2 * oh); kind = 'ปั้นหยา ลงคาน 4 ด้าน';
+      if (mode) frame = roofFrame(rf, g, q, [v0, v1]);
     } else {
       const Lt = L + g.ends[0].oh + g.ends[1].oh, isH = g.X, sup = [v0];
       if (rf.support === 'all' && model) [...new Set((model.beams || []).filter(b => (Math.abs(b.y1 - b.y2) < EPS) === isH).map(b => +(isH ? b.y1 : b.x1).toFixed(4)))].sort((a, b) => a - b)
@@ -502,9 +564,11 @@
       const bnd = [v0 - oh, ...sup.slice(1).map((c, i) => (c + sup[i]) / 2), v1 + oh];
       edges = sup.map((c, i) => E1(c, q * (bnd[i + 1] - bnd[i]) * Lt / L)); area = Lt * (B + 2 * oh);
       kind = `${rf.type === 'gable' ? 'จั่ว' : 'เพิงหมาแหงน'} ลงคาน ${sup.length} แนว`;
+      if (mode) frame = roofFrame(rf, g, q, sup);
     }
+    if (frame) { edges = frame.edges; kind += ' (โครงเหล็ก แรงจุด)'; }
     if (rf.load === false) { edges = []; kind = 'แสดงรูปอย่างเดียว ไม่คิดน้ำหนัก'; }
-    return { edges, kind, w: q, DL, LL: rf.LL, area, areaSlope: area / Math.cos(th), geom: g, rise: g.rise };
+    return { edges, kind, w: q, DL, LL: rf.LL, area, areaSlope: area / Math.cos(th), geom: g, rise: g.rise, frame };
   }
 
   /* ---------- วิเคราะห์ทั้งแบบ ---------- */
@@ -606,6 +670,18 @@
     const toBeams = (info, nm, what) => {
       info.assigned = 0; info.missing = [];
       info.edges.forEach(ed => {
+        if (ed.pts) {   // โครงหลังคาเหล็ก: แรงจุดแต่ละจุดลงคานที่อยู่ตรงนั้นตัวเดียว
+          let kg = 0;
+          ed.pts.forEach(p => {
+            const bm = beams.find(b => b.dir === ed.o && near(b.c, ed.c) && p.s >= b.s0 - EPS && p.s <= b.s1 + EPS);
+            if (bm) { bm.line.points.push({ s: p.s, P: p.P, from: nm, roof: true }); totalExternal += p.P; info.assigned += p.P; } else kg += p.P;
+          });
+          if (kg > 1e-6) {
+            lost += kg; info.missing.push({ o: ed.o, c: ed.c, segs: uncovered(model, ed.o === 'H', ed.c, ed.a, ed.b), lost: kg });
+            warnings.push(`${what} ${nm}: แนว ${ed.o === 'H' ? 'y' : 'x'}=${ed.c.toFixed(2)} ไม่มีคานรับจันทันบางจุด น้ำหนัก${what} ${kg.toFixed(0)} กก. หายไปจากการคำนวณ ต้องใส่คานที่แนวนี้`);
+          }
+          return;
+        }
         beams.forEach(bm => {
           if (bm.dir !== ed.o || !near(bm.c, ed.c)) return;
           const a = Math.max(ed.a, bm.s0), b2 = Math.min(ed.b, bm.s1);
