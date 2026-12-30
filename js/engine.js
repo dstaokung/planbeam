@@ -337,19 +337,19 @@
     const F = new Array(nd).fill(0);
     const store = [];
     for (let e = 0; e < n - 1; e++) {
-      const L = nodes[e + 1] - nodes[e], w = elems[e].w, EI = elems[e].EI;
+      const L = nodes[e + 1] - nodes[e], w = elems[e].w, dw = elems[e].dw || 0, EI = elems[e].EI;   // แรงแผ่ w ที่ปลายซ้าย ถึง w+dw ที่ปลายขวา
       const c = EI / (L * L * L);
       const k = [[12 * c, 6 * L * c, -12 * c, 6 * L * c],
                  [6 * L * c, 4 * L * L * c, -6 * L * c, 2 * L * L * c],
                  [-12 * c, -6 * L * c, 12 * c, -6 * L * c],
                  [6 * L * c, 2 * L * L * c, -6 * L * c, 4 * L * L * c]];
-      const fe = [w * L / 2, w * L * L / 12, w * L / 2, -w * L * L / 12];
+      const fe = [w * L / 2 + 3 * dw * L / 20, w * L * L / 12 + dw * L * L / 30, w * L / 2 + 7 * dw * L / 20, -w * L * L / 12 - dw * L * L / 20];
       const idx = [2 * e, 2 * e + 1, 2 * e + 2, 2 * e + 3];
       for (let i = 0; i < 4; i++) {
         F[idx[i]] -= fe[i];
         for (let j = 0; j < 4; j++) K[idx[i]][idx[j]] += k[i][j];
       }
-      store.push({ x0: nodes[e], x1: nodes[e + 1], L, w, k, fe, idx });
+      store.push({ x0: nodes[e], x1: nodes[e + 1], L, w, dw, k, fe, idx });
     }
     Object.keys(ptLoads).forEach(i => { F[2 * +i] -= ptLoads[i]; });
     const fixed = new Set(); supportIdx.forEach(i => fixed.add(2 * i));
@@ -369,12 +369,12 @@
         f[i] = s.fe[i];
         for (let j = 0; j < 4; j++) f[i] += s.k[i][j] * u[s.idx[j]];
       }
-      return { x0: s.x0, x1: s.x1, w: s.w, f };
+      return { x0: s.x0, x1: s.x1, w: s.w, dw: s.dw, f };
     });
     return { reactions, elems: out };
   }
-  const Mat = (el, s) => -el.f[1] + el.f[0] * s - el.w * s * s / 2;
-  const Vat = (el, s) => el.f[0] - el.w * s;
+  const Mat = (el, s) => -el.f[1] + el.f[0] * s - el.w * s * s / 2 - (el.dw || 0) * s * s * s / (6 * (el.x1 - el.x0));
+  const Vat = (el, s) => el.f[0] - el.w * s - (el.dw || 0) * s * s / (2 * (el.x1 - el.x0));
 
   function envelope(elems, a, b) {
     let mp = -Infinity, mn = Infinity, v = 0;
@@ -475,14 +475,25 @@
     return { geom: g, faces, walls, lines };
   }
   /* น้ำหนักหลังคาลงคาน (กก./ม.) : q = (วัสดุมุง + โครง)/cosθ + LL ต่อพื้นที่ราบ
-   * จั่ว/เพิงหมาแหงน: โครงถักหรือจันทันพาดขวางสัน ลงคานที่ขนานสัน ; ปั้นหยา: ลงคาน 4 ด้าน ใช้สูตรเทียบเท่าเดียวกับพื้นสองทาง + ชายคา */
+   * จั่ว/เพิงหมาแหงน: โครงถักหรือจันทันพาดขวางสัน ลงคานที่ขนานสัน ; ปั้นหยา: ลงคาน 4 ด้าน แบ่งพื้นที่ตามตะเข้สัน 45° ด้านสั้นรูปสามเหลี่ยม ด้านยาวรูปคางหมู ยอด q·S/2
+   * + ชายคาแผ่คงที่ ; แรงรวมเท่าน้ำหนักหลังคาจริง */
+  // ตัดกราฟน้ำหนัก prof = [[s, w], ...] เฉพาะช่วง a..b -> [{ s0, s1, w, w2 }] (เส้นตรงระหว่าง w ถึง w2)
+  function profParts(prof, a, b) {
+    const out = [];
+    for (let i = 0; i < prof.length - 1; i++) {
+      const [p, u] = prof[i], [q, v] = prof[i + 1], s0 = Math.max(a, p), s1 = Math.min(b, q), at = s => u + (v - u) * (s - p) / (q - p);
+      if (s1 - s0 > EPS) out.push({ s0, s1, w: at(s0), w2: at(s1) });
+    }
+    return out;
+  }
   function roofEdges(rf, model) {
     const g = roofGeom(rf, model && model.roofs), { u0, u1, v0, v1, L, B, oh, th } = g, DL = (rf.cover + rf.frame) / Math.cos(th), q = DL + rf.LL;
     const E1 = (v, w) => ({ o: g.X ? 'H' : 'V', c: v, a: u0, b: u1, q: w }), E2 = (u, w) => ({ o: g.X ? 'V' : 'H', c: u, a: v0, b: v1, q: w });
     let edges, kind, area;
     if (rf.type === 'hip') {
-      const m = B / L, wo = s => q * oh * (s + oh) / s, ws = q * B / 3 + wo(B), wl = q * B / 3 * (3 - m * m) / 2 + wo(L);
-      edges = [E1(v0, wl), E1(v1, wl), E2(u0, ws), E2(u1, ws)]; area = (L + 2 * oh) * (B + 2 * oh); kind = 'ปั้นหยา ลงคาน 4 ด้าน';
+      const wo = s => q * oh * (s + oh) / s, pk = q * B / 2, h = B / 2;   // wo = ชายคา รวมมุมครึ่งละด้าน
+      const pf = (e, a, len) => { const o = wo(len); e.prof = [[a, o], [a + h, o + pk]]; if (len - B > EPS) e.prof.push([a + len - h, o + pk]); e.prof.push([a + len, o]); e.eave = o; e.peak = pk; e.trap = len - B > EPS; return e; };
+      edges = [pf(E1(v0, wo(L) + pk * (1 - h / L)), u0, L), pf(E1(v1, wo(L) + pk * (1 - h / L)), u0, L), pf(E2(u0, wo(B) + pk / 2), v0, B), pf(E2(u1, wo(B) + pk / 2), v0, B)]; area = (L + 2 * oh) * (B + 2 * oh); kind = 'ปั้นหยา ลงคาน 4 ด้าน';
     } else {
       const Lt = L + g.ends[0].oh + g.ends[1].oh, isH = g.X, sup = [v0];
       if (rf.support === 'all' && model) [...new Set((model.beams || []).filter(b => (Math.abs(b.y1 - b.y2) < EPS) === isH).map(b => +(isH ? b.y1 : b.x1).toFixed(4)))].sort((a, b) => a - b)
@@ -599,13 +610,17 @@
           if (bm.dir !== ed.o || !near(bm.c, ed.c)) return;
           const a = Math.max(ed.a, bm.s0), b2 = Math.min(ed.b, bm.s1);
           if (b2 - a < EPS) return;
+          if (ed.prof) {   // น้ำหนักรูปสามเหลี่ยม/คางหมู: แยกเป็นช่วงเส้นตรง
+            profParts(ed.prof, a, b2).forEach(p => { bm.line.pieces.push(Object.assign({ src: nm }, p)); const t = (p.w + p.w2) / 2 * (p.s1 - p.s0); totalExternal += t; info.assigned += t; });
+            return;
+          }
           bm.line.pieces.push({ s0: a, s1: b2, w: ed.q, src: nm });
           bm.pieceSum = (bm.pieceSum || 0);
           totalExternal += ed.q * (b2 - a); info.assigned += ed.q * (b2 - a);
         });
         const segs = uncovered(model, ed.o === 'H', ed.c, ed.a, ed.b), miss = segs.reduce((s, [p, q]) => s + q - p, 0);
         if (!segs.length) return;
-        const kg = ed.q * miss; lost += kg; info.missing.push({ o: ed.o, c: ed.c, segs, lost: kg });
+        const kg = ed.prof ? segs.reduce((t, [p, q]) => t + profParts(ed.prof, p, q).reduce((u, x) => u + (x.w + x.w2) / 2 * (x.s1 - x.s0), 0), 0) : ed.q * miss; lost += kg; info.missing.push({ o: ed.o, c: ed.c, segs, lost: kg });
         warnings.push(`${what} ${nm}: ขอบ ${ed.o === 'H' ? 'y' : 'x'}=${ed.c.toFixed(2)} ไม่มีคานรองรับตลอดช่วง (ขาด ${miss.toFixed(2)} ม.) น้ำหนัก${what} ${kg.toFixed(0)} กก. หายไปจากการคำนวณ ต้องใส่คานที่ขอบนี้`);
       });
     };
@@ -686,8 +701,9 @@
       for (let i = 0; i < nodes.length - 1; i++) {
         const mid = (nodes[i] + nodes[i + 1]) / 2;
         const bm = ln.beams.find(b => mid >= b.s0 && mid <= b.s1) || ln.beams[0];
-        let w = bm.w; ln.pieces.forEach(p => { if (mid > p.s0 && mid < p.s1) w += p.w; });
-        elems.push({ w, EI: bm.EI });
+        let w = bm.w, dw = 0;
+        ln.pieces.forEach(p => { if (!(mid > p.s0 && mid < p.s1)) return; const k = ((p.w2 ?? p.w) - p.w) / (p.s1 - p.s0); w += p.w + k * (nodes[i] - p.s0); dw += k * (nodes[i + 1] - nodes[i]); });
+        elems.push({ w, dw, EI: bm.EI });
       }
       const pt = {};
       ln.points.forEach(p => { const i = idxOf(p.s); pt[i] = (pt[i] || 0) + p.P; });
@@ -718,7 +734,7 @@
       if (ln.sol) {
         const e = envelope(ln.sol.elems, b.s0, b.s1);
         r.mp = e.mp; r.mn = e.mn; r.v = e.v;
-        let wm = 0; ln.sol.elems.forEach(el => { const mid = (el.x0 + el.x1) / 2; if (mid > b.s0 && mid < b.s1) wm = Math.max(wm, el.w); });
+        let wm = 0; ln.sol.elems.forEach(el => { const mid = (el.x0 + el.x1) / 2; if (mid > b.s0 && mid < b.s1) wm = Math.max(wm, el.w, el.w + el.dw); });
         r.wMax = wm;
       } else { r.mp = r.mn = r.v = NaN; r.wMax = NaN; }
       return r;

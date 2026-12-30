@@ -343,6 +343,7 @@ const G = (r, name) => r.groups[name];
 
 // 25) หลังคา: รูปทรงและน้ำหนักลงคาน
 {
+  const near4 = s => Math.abs(s - 4) < 1e-6;
   const bm = (id, x1, y1, x2, y2) => ({ id, group: '-', x1, y1, x2, y2, b: 0.2, h: 0.4, wall: false });
   const base = roofs => E.normalizeModel({ loads: { concrete: 0 }, columns: [[0, 0], [8, 0], [0, 6], [8, 6]].map(([x, y], i) => ({ id: 'C' + i, x, y })),
     beams: [bm('T', 0, 0, 8, 0), bm('D', 0, 6, 8, 6), bm('Lf', 0, 0, 0, 6), bm('Rt', 8, 0, 8, 6)], roofs }).model;
@@ -354,7 +355,15 @@ const G = (r, name) => r.groups[name];
   r = E.analyze(base([rf({ type: 'shed', ridge: 'Y', oh: 0 })]));
   eq('เพิงหมาแหงน: ลงคานซ้ายขวา q·B/2', W(r, 'Lf'), q * 4, 1e-6); eq('เพิงหมาแหงน: รวม', r.totalExternal, q * 48, 1e-6); eq('เพิงหมาแหงน: สูง = B·tan', r.roofs[0].rise, 8 * Math.tan(Math.PI / 6), 1e-9);
   r = E.analyze(base([rf({ type: 'hip', oh: 0 })]));
-  eq('ปั้นหยา: ด้านสั้น qS/3', W(r, 'Lf'), q * 2, 1e-6); eq('ปั้นหยา: ด้านยาว (qS/3)(3−m²)/2', W(r, 'T'), q * 2 * (3 - 0.5625) / 2, 1e-6);
+  const bR = id => r.beams.find(b => b.id === id);
+  eq('ปั้นหยา: รวม = q × พื้นที่', r.totalExternal, q * 48, 1e-6); eq('ปั้นหยา: ลงเสาครบ', r.totalReact, q * 48, 1e-6);
+  eq('ปั้นหยา: ยอดน้ำหนัก qS/2', W(r, 'Lf'), q * 3, 1e-6); eq('ปั้นหยา: ด้านยาว ยอด qS/2', W(r, 'T'), q * 3, 1e-6);
+  eq('ปั้นหยา: ด้านสั้นสามเหลี่ยม M = w0L²/12', bR('Lf').mp, q * 3 * 36 / 12, 0.01); eq('ปั้นหยา: ด้านสั้น V = w0L/4', bR('Lf').v, q * 3 * 6 / 4, 1e-6);
+  eq('ปั้นหยา: ด้านยาวคางหมู M = w0(3L²−4a²)/24', bR('T').mp, q * 3 * (3 * 64 - 4 * 9) / 24, 0.01); eq('ปั้นหยา: ด้านยาว V = w0(L−a)/2', bR('T').v, q * 3 * 5 / 2, 1e-6);
+  { const c2 = base([rf({ type: 'hip', oh: 0 })]); c2.columns.push({ id: 'M', x: 4, y: 0 }); const t = E.analyze(c2), T = t.beams.find(b => b.id === 'T');   // เทียบคานต่อเนื่องกับการซอยเป็นช่วงแรงคงที่
+    const N = 400, nodes = Array.from({ length: N + 1 }, (_, i) => 8 * i / N), el = nodes.slice(1).map((x, i) => { const m = (x + nodes[i]) / 2; return { w: q * Math.min(m, 8 - m, 3), EI: 1 }; });
+    const f = E.solveBeam(nodes, new Set([0, N / 2, N]), {}, el); eq('ปั้นหยา: คานสองช่วง แรงเสากลาง', t.lines.find(l => l.beams.some(b => b.id === 'T')).reactions.find(x => near4(x.s)).R, f.reactions[N / 2], 0.05); ok('ปั้นหยา: คานสองช่วงมี M−', T.mn < 0); }
+  { const g2 = base([rf({ type: 'hip', oh: 0 })]); g2.beams = g2.beams.map(b => b.id === 'T' ? Object.assign({}, b, { x2: 5 }) : b); const t = E.analyze(g2); eq('ปั้นหยา: คานขาดช่วงปลาย นับแรงที่หาย', t.lost, q * 4.5, 1e-6); }
   const r5 = E.analyze(base([rf({ type: 'hip' })]));
   eq('ปั้นหยา: ชายคารวม = q × พื้นที่ชายคา', r5.totalExternal - r.totalExternal, q * (9 * 7 - 48), 1e-6);
   const mid = base([rf({ support: 'all', oh: 0 })]); mid.beams.push(bm('M', 0, 2, 8, 2));

@@ -670,7 +670,7 @@ function renderRoof(el, q) {
   num('p_slope', 'slope', { min0: true, max: 75 }); [['p_oh', 'oh'], ['p_cover', 'cover'], ['p_frame', 'frame'], ['p_rLL', 'LL']].forEach(a => num(a[0], a[1], { min0: true }));
   ['x1', 'y1', 'x2', 'y2'].forEach(k => { $('#p_' + k).onchange = e => { const v = readNum(e.target, q[k]); if (v == null) return; const o = k[0] + (k[1] === '1' ? 2 : 1); if (Math.abs(v - q[o]) < 0.1) { alert('หลังคาต้องกว้างอย่างน้อย 0.10 ม.'); e.target.value = q[k]; return; } put(() => { q[k] = v; }); }; });
 }
-const roofEdgeTxt = (info, f = fmt) => info.edges.map(e => `${e.o === 'H' ? 'y' : 'x'}=${f(e.c, 2)}: ${f(e.q)}`).join(', ');
+const roofEdgeTxt = (info, f = fmt) => info.edges.map(e => `${e.o === 'H' ? 'y' : 'x'}=${f(e.c, 2)}: ` + (e.prof ? `${e.trap ? 'คางหมู' : 'สามเหลี่ยม'}ยอด ${f(e.peak)}${e.eave > 0.5 ? ' + ชายคา ' + f(e.eave) : ''}` : f(e.q))).join(', ');
 function roofCalc(info) {
   const q = info.roof;
   return `${esc(info.kind)}<br>สูงจากหลังคานถึงสัน ${fmt(info.rise, 2)} ม. ; พื้นที่ลาด ${fmt(info.areaSlope, 1)} ตร.ม. (ราบ ${fmt(info.area, 1)})<br>w = (${fmt(q.cover)} + ${fmt(q.frame)}) / cos ${+q.slope.toFixed(1)}° + ${fmt(q.LL)} = <b>${fmt(info.w, 1)}</b> กก./ตร.ม. พื้นที่ราบ`
@@ -706,12 +706,13 @@ function diagramSvg(ln) {
   const yb = 50;
   // น้ำหนักแผ่ (UDL): แถบสี่เหลี่ยมวางบนคานพร้อมลูกศรลงตลอดช่วง สูงตามขนาด w ; ช่วงติดกันที่ w เท่ากันรวมเป็นแถบเดียว
   const runs = [];
-  ln.sol.elems.forEach(el => { const last = runs[runs.length - 1]; if (last && Math.abs(last.w - el.w) < 0.5 && Math.abs(last.x1 - el.x0) < 1e-6) last.x1 = el.x1; else runs.push({ x0: el.x0, x1: el.x1, w: el.w }); });
-  const wmax = Math.max(1, ...runs.map(u => Math.abs(u.w))), uTop = u => yb - 3 - (7 + 9 * Math.abs(u.w) / wmax);
-  runs.forEach(u => { if (Math.abs(u.w) < 0.5) return; const a = X(u.x0), b = X(u.x1), t = uTop(u);
-    o += `<rect x="${a}" y="${t}" width="${b - a}" height="${yb - 3 - t}" fill="#fbe3d0" stroke="none"/><line x1="${a}" y1="${t}" x2="${b}" y2="${t}" stroke="#b5651d" stroke-width="1.2"/>`;
+  ln.sol.elems.forEach(el => { const last = runs[runs.length - 1]; if (last && Math.abs(last.w - el.w) < 0.5 && Math.abs(last.dw) < 0.5 && Math.abs(el.dw) < 0.5 && Math.abs(last.x1 - el.x0) < 1e-6) last.x1 = el.x1; else runs.push({ x0: el.x0, x1: el.x1, w: el.w, dw: el.dw }); });
+  runs.forEach(u => { u.w2 = u.w + u.dw; u.pk = Math.abs(u.w2) > Math.abs(u.w) ? u.w2 : u.w; });   // w2 = ค่าที่ปลายขวา (แรงแบบเอียง)
+  const wmax = Math.max(1, ...runs.map(u => Math.abs(u.pk))), yOf = w => yb - 3 - (7 + 9 * Math.abs(w) / wmax), uTop = u => yOf(u.pk);
+  runs.forEach(u => { if (Math.abs(u.pk) < 0.5) return; const a = X(u.x0), b = X(u.x1), t = yOf(u.w), t2 = yOf(u.w2);
+    o += `<path d="M${a} ${yb - 3} L${a} ${t} L${b} ${t2} L${b} ${yb - 3}z" fill="#fbe3d0" stroke="none"/><line x1="${a}" y1="${t}" x2="${b}" y2="${t2}" stroke="#b5651d" stroke-width="1.2"/>`;
     const nA = Math.max(1, Math.round((b - a) / 11)); for (let i = 0; i <= nA; i++) { const x = a + 2 + (b - a - 4) * i / nA;
-      o += `<line x1="${x}" y1="${t}" x2="${x}" y2="${yb - 5}" stroke="#b5651d" stroke-width="0.8"/><path d="M${x} ${yb - 2.5} l-2.2 -4 h4.4z" fill="#b5651d"/>`; } });
+      o += `<line x1="${x}" y1="${t + (t2 - t) * (x - a) / (b - a)}" x2="${x}" y2="${yb - 5}" stroke="#b5651d" stroke-width="0.8"/><path d="M${x} ${yb - 2.5} l-2.2 -4 h4.4z" fill="#b5651d"/>`; } });
   o += `<line x1="${X(x0)}" y1="${yb}" x2="${X(x1)}" y2="${yb}" stroke="#222" stroke-width="4"/>`;
   ln.reactions.forEach(r => { o += `<path d="M${X(r.s)} ${yb + 2} l-6 11 h12z" fill="${r.type === 'col' ? '#222' : '#fff'}" stroke="#222"/><text x="${X(r.s)}" y="${yb + 24}" font-size="9.5" text-anchor="middle" fill="${r.R < 0 ? '#c00' : '#0a5'}">${fmt(r.R)}</text>`; });
   // แรงจุด (เช่น คานฝากที่วางบนคานนี้) : ลูกศรพร้อมขนาดแรง
@@ -723,8 +724,9 @@ function diagramSvg(ln) {
     o += `<line x1="${x}" y1="${yb - 34}" x2="${x}" y2="${yb - 4}" stroke="#1a5fb4" stroke-width="1.8"/>`
       + (up ? `<path d="M${x} ${yb - 36} l-4 7 h8z" fill="#1a5fb4"/>` : `<path d="M${x} ${yb - 3} l-4 -7 h8z" fill="#1a5fb4"/>`)
       + `<text x="${Math.min(W - 2, Math.max(2, tx))}" y="${yb - 37}" font-size="9.5" font-weight="700" text-anchor="${anc}" fill="#1a5fb4">P=${fmt(Math.abs(p.P))}</text>`; });
-  runs.forEach(u => { if (Math.abs(u.w) < 0.5) return; const a = X(u.x0), b = X(u.x1);
-    for (const txt of ['w=' + fmt(u.w), fmt(u.w)]) { const tw = 2.65 * txt.length;
+  runs.forEach(u => { if (Math.abs(u.pk) < 0.5) return; const a = X(u.x0), b = X(u.x1);
+    const wt = Math.abs(u.dw) < 0.5 ? fmt(u.w) : `${fmt(u.w)}→${fmt(u.w2)}`;
+    for (const txt of ['w=' + wt, wt]) { const tw = 2.65 * txt.length;
       const c = [0.5, 0.3, 0.7, 0.2, 0.8, 0.15, 0.85].map(f => a + f * (b - a)).find(c => c - tw >= a - 2 && c + tw <= b + 2 && pxs.every(px => px < c - tw - 3 || px > c + tw + 3));
       if (c != null) { o += `<text x="${c}" y="${uTop(u) - 2.5}" font-size="9.5" text-anchor="middle" fill="#8a4a12">${txt}</text>`; break; } } });
   o += panel('แรงเฉือน V (กก.)', 'V', Vmax, 82, false);
@@ -794,7 +796,7 @@ const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</
 <h3>หลักการคำนวณ</h3><ul>
 <li>พื้นสำเร็จรูป: คานที่รับปลายแผ่นแต่ละข้างได้ w·L/2 คานที่ขนานทิศพาดไม่ได้รับ</li>
 <li>พื้นหล่อในที่สองทาง: ด้านสั้น w·lx/3 ด้านยาว (w·lx/3)(3−m²)/2 ; ly/lx ≥ 2 ทางเดียว w·L/2<br><small>ค่านี้คือน้ำหนักแผ่สม่ำเสมอเทียบเท่าที่ให้ M เท่ากับน้ำหนักสามเหลี่ยม/สี่เหลี่ยมคางหมูจริง โปรแกรมใช้ค่าเดียวกันคิด V และแรงลงเสาด้วย (เหมือนการคิดมือ) จึงได้แรงรวมมากกว่าน้ำหนักพื้นจริง เช่น พื้นจัตุรัส +33% เป็นค่าเผื่อด้านปลอดภัย</small></li>
-<li>หลังคา: w = (วัสดุมุง + โครง)/cosθ + LL ; จั่วและเพิงหมาแหงนลงคานที่ขนานสันตามความกว้างรับน้ำหนักรวมชายคา ; ปั้นหยาลงคาน 4 ด้านด้วยสูตรเดียวกับพื้นสองทาง + ชายคา</li>
+<li>หลังคา: w = (วัสดุมุง + โครง)/cosθ + LL ; จั่วและเพิงหมาแหงนลงคานที่ขนานสันตามความกว้างรับน้ำหนักรวมชายคา ; ปั้นหยาลงคาน 4 ด้านตามพื้นที่จริง แบ่งด้วยตะเข้สัน 45°: ด้านสั้นรูปสามเหลี่ยม ด้านยาวรูปคางหมู ยอด w·S/2 + ชายคา (แรงรวมเท่าน้ำหนักหลังคา)</li>
 <li>ทุกคาน = น้ำหนักตัวคาน + ผนัง (ปิดได้เป็นรายคาน)</li>
 <li>คานแนวเดียวกันที่ต่อชนกัน = คานต่อเนื่อง; คานที่ปลาย/กลางวางบนคานอื่นโดยไม่มีเสา ถือว่าวางบนคานนั้น (คำนวณก่อน แล้วส่งปฏิกิริยาเป็นแรงจุด)</li>
 <li>จุดรองรับของแนวคาน = เสาบนแนวนั้น หรือจุดที่คานนั้นวางบนคานอื่น</li></ul>
@@ -1274,7 +1276,7 @@ function openReport() {
   h += `</table><p class="small">DL, LL, w หน่วย กก./ตร.ม. ; * = DL กำหนดเอง</p>`;
   if (r.roofs.length) h += `<h3>น้ำหนักจากหลังคา</h3><table><thead><tr><th>หลังคา</th><th>ทรง</th><th>กว้าง × ยาว (ม.)</th><th>ลาด</th><th>ชายคา (ม.)</th><th class="l">w (กก./ตร.ม. พื้นที่ราบ)</th><th class="l">การถ่ายน้ำหนักลงคาน (กก./ม.)</th><th>รวมลงคาน (กก.)</th></tr></thead>${r.roofs.map(q => { const f = q.roof;
     return `<tr>${td(esc(f.name), 'l')}${td(RTYPE[f.type], 'l')}${td(`${n(q.geom.B, 2)} × ${n(q.geom.L, 2)}`)}${td(n(f.slope, 1) + '°')}${td(n(f.oh, 2))}${td(`(${n(f.cover)} + ${n(f.frame)})/cosθ + ${n(f.LL)} = <b>${n(q.w, 1)}</b>`, 'l small')}${td(esc(q.kind) + '<br>' + esc(roofEdgeTxt(q)), 'l small')}${td(n(q.assigned))}</tr>`; }).join('')}</table>
-    <p class="small">วัสดุมุงและโครงหลังคาคิดตามพื้นที่ลาดเอียง (หาร cosθ) LL คิดตามพื้นที่ราบ ; จั่วและเพิงหมาแหงน: คานที่ขนานสันรับ w × ความกว้างรับน้ำหนัก (รวมชายคา) × (ความยาวรวมชายคาปลาย / ความยาวคาน) ; ปั้นหยา: ด้านสั้น w·S/3 ด้านยาว (w·S/3)(3−m²)/2 + ชายคา w·oh·(L+oh)/L ; ไม่คิดแรงลมและแรงถีบด้านข้าง</p>`;
+    <p class="small">วัสดุมุงและโครงหลังคาคิดตามพื้นที่ลาดเอียง (หาร cosθ) LL คิดตามพื้นที่ราบ ; จั่วและเพิงหมาแหงน: คานที่ขนานสันรับ w × ความกว้างรับน้ำหนัก (รวมชายคา) × (ความยาวรวมชายคาปลาย / ความยาวคาน) ; ปั้นหยา: แบ่งพื้นที่ตามตะเข้สัน 45° ด้านสั้นรูปสามเหลี่ยม ด้านยาวรูปคางหมู ยอด w·S/2 (S = ด้านสั้น) + ชายคาแผ่คงที่ w·oh·(L+oh)/L ; แรงรวม = w × พื้นที่ราบรวมชายคา ; ไม่คิดแรงลมและแรงถีบด้านข้าง</p>`;
   // 4. น้ำหนักบนคาน
   h += `<h2>4. น้ำหนักแผ่บนคาน (ไม่รวมพื้น)</h2><table><thead><tr><th>คาน</th><th>กลุ่ม</th><th>b×h (ม.)</th><th>ยาว (ม.)</th><th>ตัวคาน</th><th>ผนัง</th><th>เพิ่ม</th><th>รวม (กก./ม.)</th></tr></thead>`;
   r.beams.forEach(b => { h += `<tr>${td(esc(b.id), 'l')}${td(esc(b.group))}${td(`${n(b.bw, 2)}×${n(b.bh, 2)}`)}${td(n(b.s1 - b.s0, 2))}${td(n(b.wBeam))}${td(n(b.wWall))}${td(n(b.wExtra))}${td('<b>' + n(b.wSelf) + '</b>')}</tr>`; });
@@ -1291,12 +1293,12 @@ function openReport() {
     if (!ln.sol) { h += `<p class="warn">คำนวณไม่ได้: ${esc(ln.error || '')}</p></section>`; return; }
     const sup = ln.reactions.map(x => `${x.type === 'col' ? 'เสา ' + esc(x.col.id) : 'วางบน' + lineRef(x.carrier.name)} @${n(x.s, 2)}`).join(', ');
     h += `<p class="small">จุดรองรับ: ${sup}</p>`;
-    const pcs = u => ln.pieces.filter(pc => !!pc.user === u).map(pc => `${esc(pc.src)} ${n(pc.s0, 2)}–${n(pc.s1, 2)}: ${n(pc.w)}`).join(' ; '), pieces = pcs(false), uPieces = pcs(true);
+    const pcs = u => ln.pieces.filter(pc => !!pc.user === u).map(pc => `${esc(pc.src)} ${n(pc.s0, 2)}–${n(pc.s1, 2)}: ${n(pc.w)}${pc.w2 != null && Math.abs(pc.w2 - pc.w) > 0.5 ? '→' + n(pc.w2) : ''}`).join(' ; '), pieces = pcs(false), uPieces = pcs(true);
     if (uPieces) h += `<p class="small">แรงแผ่ที่ใส่เอง (กก./ม.): ${uPieces}</p>`;
     if (pieces) h += `<p class="small">น้ำหนักจากพื้น${r.roofs.length ? '/หลังคา' : ''} (กก./ม.): ${pieces}</p>`;
     if (ln.points.length) h += `<p class="small">แรงจุด (จากคานที่วางบนแนวนี้ / เสาชั้นบน / ใส่เอง): ${ln.points.map(pt => `${n(pt.P)} กก. @${n(pt.s, 2)} (${pt.user ? '' : 'จาก'}${lineRef(pt.from)})`).join(' ; ')}</p>`;
     h += `<div class="cols"><div>${diagramSvg(ln)}</div><div><table><tr><th>ช่วง (ม.)</th><th>w (กก./ม.)</th></tr>`;
-    ln.sol.elems.forEach(el => { h += `<tr>${td(`${n(el.x0, 2)}–${n(el.x1, 2)}`)}${td(n(el.w))}</tr>`; });
+    ln.sol.elems.forEach(el => { h += `<tr>${td(`${n(el.x0, 2)}–${n(el.x1, 2)}`)}${td(Math.abs(el.dw) < 0.5 ? n(el.w) : `${n(el.w)} → ${n(el.w + el.dw)}`)}</tr>`; });
     if (ln.points.length) { h += `</table><table><tr><th>แรงจุด P จาก</th><th>@ (ม.)</th><th>P (กก.)</th></tr>`;
       [...ln.points].sort((a, b) => a.s - b.s).forEach(pt => { h += `<tr>${td(lineRef(pt.from), 'l')}${td(n(pt.s, 2))}${td(n(pt.P), pt.P < 0 ? 'neg' : '')}</tr>`; }); }
     h += `</table><table><tr><th>จุดรองรับ</th><th>R (กก.)</th></tr>`;
