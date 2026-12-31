@@ -976,7 +976,7 @@ const HELP = `<div class="help"><h3>เริ่มต้นใช้งาน</
 <li><b>ลากย้าย</b> (เครื่องมือ “เลือก”): ลากเสาเพื่อย้าย, ลากปลายคานเพื่อยืด/หดคาน (คานนอนเลื่อนแนว x คานตั้งเลื่อนแนว y) ตำแหน่งจะ snap เข้ากริด/ปลายคาน/เสา คานที่เลือกมีจุดจับสีขาวที่ปลาย ลากได้แม้อยู่ใต้เสา ตรงมุมที่คานชนกันจะเลือกคานตามทิศที่ลาก กด Esc ระหว่างลากเพื่อยกเลิก ย้อนกลับได้ด้วย Ctrl+Z<br><small>ย้ายเฉพาะชิ้นที่ลาก คาน/เสาที่ต่ออยู่ไม่ขยับตาม</small></li>
 <li><b>ใส่แรงเอง</b>: เลือกคาน แล้วกด “+ แรงจุด P” หรือ “+ แรงแผ่บางช่วง w” ในแท็บ “รายการที่เลือก” ระยะวัดจากปลายซ้าย/ปลายบนของคาน ; เลือกเสาแล้วกรอก “แรงที่ใส่เองลงหัวเสา P” ; ค่าบวก = กดลง ค่าลบ = ยกขึ้น แสดงเป็นสีน้ำเงินในผัง</li>
 <li><b>หลังคา</b>: ไปที่ชั้นที่มีคานรับหลังคา กด <b>+ หลังคา</b> แล้วคลิกมุมสองมุมบนแนวคาน เลือกทรง (จั่ว ปั้นหยา เพิงหมาแหงน) ความลาด ชายคา และวัสดุมุงที่แท็บ “รายการที่เลือก” น้ำหนักจะลงคานให้เอง วิธีลงคานมี 2 แบบ: <b>แบ่งพื้นที่ (เร็ว)</b> ลงเป็นแรงแผ่ หรือ <b>โครงหลังคาเหล็ก</b> กรอกระยะแป จันทัน และเสาดั้ง เลือกขนาดเหล็กแต่ละชิ้น (หรือกด “เลือกขนาดเบาสุดที่ผ่านทุกชิ้น”) โปรแกรมวางโครง คิดน้ำหนักโครงจากเหล็กจริง ตรวจหน้าตัด และลงเป็นแรงจุดตามตำแหน่งจันทันและเสาดั้งรับอกไก่ (กรอบสี่เหลี่ยมเขียวในผัง สีแดง = ดั้งลอย ต้องใส่คานขื่อรับ สีเทา = ไม่คิดน้ำหนัก) ดูแรงจุดทั้งหมดที่ตาราง “แรงจุดบนคาน” ในแท็บผลลัพธ์ ถ้าเคยใส่น้ำหนักหลังคาเป็นพื้นหรือน้ำหนักเพิ่มไว้แล้ว ให้เลือก “ไม่คิด (แสดงรูปอย่างเดียว)” หรือลบของเดิมออก</li>
-<li><b>3 มิติ</b>: กดปุ่ม <b>3 มิติ</b> ดูทั้งอาคาร ลาก = หมุน, Shift+ลาก = เลื่อน, ลูกกลิ้ง = ซูม, คลิกชิ้นงานเพื่อแก้ค่า เลื่อน “แยกชั้น” เพื่อดูทีละชั้น และ “บันทึกภาพ” เป็น PNG ; ชั้นที่ไม่ได้กรอกความสูงจะวาดสูง 3 ม. (ชั้นล่างสุด 1 ม.)</li>
+<li><b>3 มิติ</b>: กดปุ่ม <b>3 มิติ</b> ดูทั้งอาคาร ลาก = หมุน, Shift+ลาก = เลื่อน, ลูกกลิ้ง = ซูม, คลิกชิ้นงานเพื่อแก้ค่า <b>Solid / Solid + เส้น / เส้น (Analysis)</b> สลับชิ้นงานขนาดจริงกับแบบจำลองเส้นแกน (จุดแดง = เสารองรับ เขียว = วางบนคานอื่น), <b>Diagram</b> แสดง M, V, น้ำหนัก หรือแรงในเสา N ในโมเดล (M วาดด้านรับแรงดึง M+ ลงล่าง) ปรับความสูงด้วยแถบ “ขนาด”, ช่องติ๊กปิด/เปิดชิ้นส่วนแต่ละชนิด, เลื่อน “แยกชั้น” เพื่อดูทีละชั้น และ “บันทึกภาพ” เป็น PNG ; ชั้นที่ไม่ได้กรอกความสูงจะวาดสูง 3 ม. (ชั้นล่างสุด 1 ม.)</li>
 <li>ดูผลที่แท็บ “ผลลัพธ์” คลิกคานเพื่อดูแผนภาพ M, V</li>
 <li><b>หลายชั้น</b>: แท็บชั้นเหนือผัง (ดับเบิลคลิกเปลี่ยนชื่อ) “+ ชั้นใหม่” คัดลอกเสาจากชั้นบนสุด “⧉ คัดลอกชั้นนี้” คัดลอกทั้งชั้น ; ความสูงชั้นและการเลื่อน/ลบชั้นอยู่ในแท็บข้อมูลทั่วไป ; เสาต่อกันด้วยตำแหน่ง เสาชั้นบนที่ไม่มีเสารองรับเป็นแรงจุดลงคาน (ลูกศรสีส้ม)</li>
 <li>กด <b>ข้อมูลโครงการ</b> เปิดหน้าเต็มจอ กรอกชื่อโครงการ เจ้าของ สถานที่ วิศวกร วันที่ fc' เหล็กเสริม มาตรฐานอ้างอิง และเลือกรายการ Loading Condition ที่จะแสดงในรายการคำนวณ (Esc = ปิด)</li>
@@ -1317,7 +1317,7 @@ const V3_VIEW = { iso: [0.6, 0.45], front: [0, 0.02], side: [Math.PI / 2, 0.02],
 function draw3d() {
   if (!V3 || $('#v3').hidden) return; const on = id => $('#' + id).checked;
   $('#v3').style.top = $('#levels').offsetHeight + 'px';
-  V3.set(PlanView3D.build(S.bld, { only: on('v3only') ? S.lv : null, gap: on('v3only') ? 0 : +$('#v3gap').value, roof: on('v3roof'), clear: on('v3clear'), frame: on('v3frame'), slab: on('v3slab'), wall: on('v3wall'), beamColor, isSel: (lv, t, i) => lv === S.lv && isSel(t, i) }), on('v3text'));
+  V3.set(PlanView3D.build(S.bld, { only: on('v3only') ? S.lv : null, gap: on('v3only') ? 0 : +$('#v3gap').value, roof: on('v3roof'), clear: on('v3clear'), frame: on('v3frame'), slab: on('v3slab'), wall: on('v3wall'), col: on('v3col'), beam: on('v3beam'), mode: S.v3mode || 'solid', diag: $('#v3diag').value, dscale: +$('#v3dsc').value, res: S.bres, beamColor, isSel: (lv, t, i) => lv === S.lv && isSel(t, i) }), on('v3text'));
 }
 function pick3d(h, add) {
   if (!h) { if (!add) { S.sel = null; update(); } return; }
@@ -1334,7 +1334,9 @@ function close3d() { if ($('#v3').hidden) return; $('#v3').hidden = true; $('#bt
 function wire3d() {
   $('#btn3d').onclick = toggle3d; $('#v3close').onclick = close3d;
   document.querySelectorAll('#v3bar [data-view]').forEach(b => { b.onclick = () => V3.view(...V3_VIEW[b.dataset.view]); });
-  ['v3roof', 'v3clear', 'v3frame', 'v3slab', 'v3wall', 'v3text'].forEach(id => { $('#' + id).onchange = e => { e.target.blur(); draw3d(); }; });
+  document.querySelectorAll('#v3mode button').forEach(b => { b.onclick = () => { S.v3mode = b.dataset.mode; document.querySelectorAll('#v3mode button').forEach(q => q.classList.toggle('on', q === b)); draw3d(); }; });
+  $('#v3diag').onchange = e => { e.target.blur(); draw3d(); }; $('#v3dsc').oninput = draw3d; $('#v3dsc').onchange = e => e.target.blur();
+  ['v3col', 'v3beam', 'v3roof', 'v3clear', 'v3frame', 'v3slab', 'v3wall', 'v3text'].forEach(id => { $('#' + id).onchange = e => { e.target.blur(); draw3d(); }; });
   $('#v3only').onchange = e => { e.target.blur(); draw3d(); V3.fit(); }; $('#v3gap').oninput = () => { draw3d(); V3.fit(); }; $('#v3gap').onchange = e => e.target.blur();
   $('#v3png').onclick = () => V3.png().toBlob(b => download((S.model.meta.name || 'planbeam') + '-3D.png', b, 'image/png'));
   if (window.ResizeObserver) new ResizeObserver(() => { if (V3 && !$('#v3').hidden) V3.ask(); }).observe($('#v3'));
