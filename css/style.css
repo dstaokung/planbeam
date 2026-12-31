@@ -87,6 +87,7 @@ button:disabled{opacity:.45;cursor:default;background:#fff}
 #v3bar{position:absolute;left:8px;top:8px;right:8px;display:flex;flex-wrap:wrap;gap:6px;font-size:13px;pointer-events:none}
 #v3bar span{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;background:rgba(255,255,255,.93);border:1px solid #d5dbe3;border-radius:6px;padding:3px 8px;pointer-events:auto}
 #v3bar button{padding:2px 9px}#v3bar label{white-space:nowrap}#v3bar input[type=range]{width:80px;vertical-align:middle}
+#v3bar button.on{background:#1f6feb;color:#fff;border-color:#1f6feb}#v3bar select{width:auto;padding:1px 4px}
 #v3hint{position:absolute;left:10px;bottom:8px;font-size:12px;color:#445;background:rgba(255,255,255,.92);border:1px solid #d5dbe3;border-radius:5px;padding:3px 8px;pointer-events:none}
 #slabWarn{z-index:6}
 .ptl{max-height:190px;overflow:auto}
